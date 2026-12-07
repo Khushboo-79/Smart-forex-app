@@ -1,0 +1,260 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:crypto/crypto.dart';
+import 'package:flutter/foundation.dart';
+import 'package:http/http.dart' as http;
+import 'package:open_filex/open_filex.dart';
+import 'package:package_info_plus/package_info_plus.dart';
+import 'package:path_provider/path_provider.dart';
+
+/// GitHub repository hosting releases and `version.json` for self-hosted OTA updates.
+const String kGithubOwner = 'Khushboo-79';
+const String kGithubRepo = 'Smart-forex-app';
+
+const List<String> kUpdateManifestUrls = [
+  'https://github.com/$kGithubOwner/$kGithubRepo/releases/latest/download/version.json',
+  'https://raw.githubusercontent.com/$kGithubOwner/$kGithubRepo/main/version.json',
+];
+
+/// Parsed remote release metadata from `version.json`.
+class AppUpdateInfo {
+  const AppUpdateInfo({
+    required this.latestVersion,
+    required this.latestBuild,
+    required this.minSupportedBuild,
+    required this.forceUpdate,
+    required this.apkUrl,
+    required this.sha256,
+    required this.notes,
+    required this.currentVersion,
+    required this.currentBuild,
+  });
+
+  final String latestVersion;
+  final int latestBuild;
+  final int minSupportedBuild;
+  final bool forceUpdate;
+  final String apkUrl;
+  final String sha256;
+  final String notes;
+  final String currentVersion;
+  final int currentBuild;
+
+  bool get hasUpdate => latestBuild > currentBuild && apkUrl.isNotEmpty;
+  bool get isRequired =>
+      hasUpdate && (forceUpdate || currentBuild < minSupportedBuild);
+
+  factory AppUpdateInfo.fromJson(
+    Map<String, dynamic> json, {
+    required String currentVersion,
+    required int currentBuild,
+  }) {
+    final latestBuildRaw = json['latest_build'] ?? json['build'] ?? 0;
+    final minBuildRaw = json['min_supported_build'] ?? 1;
+    return AppUpdateInfo(
+      latestVersion: (json['latest_version'] ?? json['version'] ?? '').toString(),
+      latestBuild: latestBuildRaw is num
+          ? latestBuildRaw.toInt()
+          : int.tryParse(latestBuildRaw.toString()) ?? 0,
+      minSupportedBuild: minBuildRaw is num
+          ? minBuildRaw.toInt()
+          : int.tryParse(minBuildRaw.toString()) ?? 1,
+      forceUpdate: json['force_update'] == true || json['force'] == true,
+      apkUrl: (json['apk_url'] ?? '').toString().trim(),
+      sha256: (json['sha256'] ?? '').toString().trim().toLowerCase(),
+      notes: (json['notes'] ?? '').toString().trim(),
+      currentVersion: currentVersion,
+      currentBuild: currentBuild,
+    );
+  }
+}
+
+enum AppUpdatePhase {
+  idle,
+  checking,
+  upToDate,
+  available,
+  downloading,
+  verifying,
+  readyToInstall,
+  error,
+}
+
+class AppUpdateState {
+  const AppUpdateState({
+    this.phase = AppUpdatePhase.idle,
+    this.info,
+    this.progress = 0.0,
+    this.error,
+    this.dismissedBuild,
+    this.currentVersion = '1.0.0',
+    this.currentBuild = 1,
+  });
+
+  final AppUpdatePhase phase;
+  final AppUpdateInfo? info;
+  final double progress;
+  final String? error;
+  final int? dismissedBuild;
+  final String currentVersion;
+  final int currentBuild;
+
+  bool get hasAvailableUpdate => info != null && info!.hasUpdate;
+
+  bool get shouldShowBanner {
+    if (!hasAvailableUpdate) return false;
+    if (info!.isRequired) return true;
+    return dismissedBuild != info!.latestBuild;
+  }
+
+  AppUpdateState copyWith({
+    AppUpdatePhase? phase,
+    AppUpdateInfo? info,
+    double? progress,
+    String? error,
+    bool clearError = false,
+    int? dismissedBuild,
+    String? currentVersion,
+    int? currentBuild,
+  }) {
+    return AppUpdateState(
+      phase: phase ?? this.phase,
+      info: info ?? this.info,
+      progress: progress ?? this.progress,
+      error: clearError ? null : (error ?? this.error),
+      dismissedBuild: dismissedBuild ?? this.dismissedBuild,
+      currentVersion: currentVersion ?? this.currentVersion,
+      currentBuild: currentBuild ?? this.currentBuild,
+    );
+  }
+}
+
+/// Handles checking GitHub `version.json`, downloading signed `.apk`,
+/// validating SHA-256, and launching Android's Package Installer.
+class AppUpdateService {
+  AppUpdateService({
+    http.Client? client,
+    List<String>? manifestUrls,
+  })  : _client = client ?? http.Client(),
+        _manifestUrls = manifestUrls ?? kUpdateManifestUrls;
+
+  final http.Client _client;
+  final List<String> _manifestUrls;
+
+  Future<(String version, int build)> readInstalledVersion() async {
+    try {
+      final pkg = await PackageInfo.fromPlatform();
+      return (pkg.version, int.tryParse(pkg.buildNumber) ?? 1);
+    } catch (_) {
+      return ('1.0.0', 1);
+    }
+  }
+
+  Future<AppUpdateInfo?> fetchUpdateInfo({
+    required String currentVersion,
+    required int currentBuild,
+  }) async {
+    final ts = DateTime.now().millisecondsSinceEpoch;
+    for (final base in _manifestUrls) {
+      try {
+        final sep = base.contains('?') ? '&' : '?';
+        final uri = Uri.parse('$base${sep}t=$ts');
+        final res = await _client
+            .get(uri, headers: const {'Accept': 'application/json'})
+            .timeout(const Duration(seconds: 7));
+        if (res.statusCode >= 200 && res.statusCode < 300) {
+          final decoded = jsonDecode(res.body);
+          if (decoded is Map<String, dynamic>) {
+            return AppUpdateInfo.fromJson(
+              decoded,
+              currentVersion: currentVersion,
+              currentBuild: currentBuild,
+            );
+          }
+        }
+      } catch (_) {
+        // Try next manifest URL cleanly.
+      }
+    }
+    return null;
+  }
+
+  Future<File> downloadAndVerifyApk(
+    AppUpdateInfo info, {
+    required void Function(double progress) onProgress,
+    required void Function() onVerifying,
+  }) async {
+    final uri = Uri.tryParse(info.apkUrl);
+    if (uri == null || uri.scheme != 'https') {
+      throw Exception('Invalid APK download URL (HTTPS required).');
+    }
+
+    final tempDir = await getTemporaryDirectory();
+    final apkFile = File('${tempDir.path}/smartforex-v${info.latestVersion}.apk');
+    if (await apkFile.exists()) {
+      await apkFile.delete();
+    }
+
+    final req = http.Request('GET', uri);
+    final res = await _client.send(req).timeout(const Duration(seconds: 30));
+    if (res.statusCode < 200 || res.statusCode >= 300) {
+      throw Exception('Download failed (HTTP ${res.statusCode}).');
+    }
+
+    final total = res.contentLength ?? 0;
+    var received = 0;
+    final sink = apkFile.openWrite();
+    try {
+      await for (final chunk in res.stream) {
+        sink.add(chunk);
+        received += chunk.length;
+        if (total > 0) {
+          onProgress((received / total).clamp(0.0, 1.0));
+        }
+      }
+      await sink.flush();
+    } finally {
+      await sink.close();
+    }
+
+    onVerifying();
+    if (info.sha256.isNotEmpty) {
+      final digest = await sha256.bind(apkFile.openRead()).first;
+      final actualHex = digest.toString().toLowerCase();
+      if (actualHex != info.sha256.toLowerCase()) {
+        try {
+          await apkFile.delete();
+        } catch (_) {}
+        throw Exception(
+          'Security check failed: APK checksum mismatch. Download canceled.',
+        );
+      }
+    }
+    return apkFile;
+  }
+
+  Future<void> launchInstaller(File apkFile) async {
+    if (!kIsWeb && !Platform.isAndroid) {
+      throw Exception('In-app APK installation is only supported on Android.');
+    }
+    final result = await OpenFilex.open(
+      apkFile.path,
+      type: 'application/vnd.android.package-archive',
+    );
+    if (result.type == ResultType.permissionDenied) {
+      throw Exception(
+        'Allow "Install unknown apps" for Smart Forex when prompted, then tap Install Update again.',
+      );
+    }
+    if (result.type == ResultType.error ||
+        result.type == ResultType.fileNotFound) {
+      throw Exception(
+        result.message.isNotEmpty
+            ? result.message
+            : 'Unable to open Android package installer.',
+      );
+    }
+  }
+}
