@@ -99,6 +99,7 @@ class AiTradingScreen extends ConsumerWidget {
                         style: SFTypography.eyebrow()),
                     const SizedBox(height: 8),
                     logsAsync.when(
+                      skipLoadingOnReload: true,
                       data: (logs) => Column(
                         children: logs
                             .map((l) => Padding(
@@ -330,7 +331,7 @@ class _DualAiDutyCard extends StatelessWidget {
   }
 }
 
-class _AiConfigCard extends StatelessWidget {
+class _AiConfigCard extends StatefulWidget {
   const _AiConfigCard({
     required this.settings,
     required this.onChanged,
@@ -340,7 +341,42 @@ class _AiConfigCard extends StatelessWidget {
   final ValueChanged<AiSettings> onChanged;
 
   @override
+  State<_AiConfigCard> createState() => _AiConfigCardState();
+}
+
+class _AiConfigCardState extends State<_AiConfigCard> {
+  double? _leverageDraft;
+  bool _draggingLeverage = false;
+  double? _budgetDraft;
+  bool _draggingBudget = false;
+
+  @override
+  void didUpdateWidget(covariant _AiConfigCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!_draggingLeverage) {
+      _leverageDraft = null;
+    }
+    if (!_draggingBudget) {
+      _budgetDraft = null;
+    }
+  }
+
+  int _snapLeverage(double raw) => raw.round().clamp(1, 20);
+
+  double _snapBudget(double raw) =>
+      ((raw / 500).round() * 500).clamp(500, 20000).toDouble();
+
+  @override
   Widget build(BuildContext context) {
+    final settings = widget.settings;
+    final activeLeverage = _snapLeverage(
+      _leverageDraft ?? settings.leverage.toDouble(),
+    );
+    final activeBudget = (_budgetDraft ?? settings.tradingBudgetUsd)
+        .clamp(500.0, 20000.0)
+        .toDouble();
+    final snappedBudget = _snapBudget(activeBudget);
+
     return SFGlassCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -358,7 +394,8 @@ class _AiConfigCard extends StatelessWidget {
                   padding: EdgeInsets.only(
                       right: tier != AiIntensity.dynamicMode ? 8 : 0),
                   child: GestureDetector(
-                    onTap: () => onChanged(settings.copyWith(intensity: tier)),
+                    onTap: () =>
+                        widget.onChanged(settings.copyWith(intensity: tier)),
                     child: Container(
                       padding: const EdgeInsets.symmetric(vertical: 10),
                       decoration: BoxDecoration(
@@ -397,7 +434,7 @@ class _AiConfigCard extends StatelessWidget {
               Text('Your Leverage',
                   style: SFTypography.caption(color: SFColors.inkSecondary)),
               const Spacer(),
-              Text('${settings.leverage}x',
+              Text('${activeLeverage}x',
                   style: SFTypography.numeric(
                       size: 14,
                       weight: FontWeight.w700,
@@ -405,19 +442,30 @@ class _AiConfigCard extends StatelessWidget {
             ],
           ),
           Slider(
-            value: settings.leverage.toDouble(),
+            value: activeLeverage.toDouble(),
             min: 1,
             max: 20,
             divisions: 19,
-            onChanged: (v) =>
-                onChanged(settings.copyWith(leverage: v.round())),
+            onChangeStart: (v) => setState(() {
+              _draggingLeverage = true;
+              _leverageDraft = v;
+            }),
+            onChanged: (v) => setState(() => _leverageDraft = v),
+            onChangeEnd: (v) {
+              final nextLeverage = _snapLeverage(v);
+              setState(() {
+                _draggingLeverage = false;
+                _leverageDraft = null;
+              });
+              widget.onChanged(settings.copyWith(leverage: nextLeverage));
+            },
           ),
           Row(
             children: [
               Text('Trading Budget',
                   style: SFTypography.caption(color: SFColors.inkSecondary)),
               const Spacer(),
-              Text('\$${settings.tradingBudgetUsd.toStringAsFixed(0)}',
+              Text('\$${snappedBudget.toStringAsFixed(0)}',
                   style: SFTypography.numeric(
                       size: 14,
                       weight: FontWeight.w700,
@@ -425,12 +473,25 @@ class _AiConfigCard extends StatelessWidget {
             ],
           ),
           Slider(
-            value: settings.tradingBudgetUsd.clamp(500, 20000),
+            value: snappedBudget,
             min: 500,
             max: 20000,
             divisions: 39,
-            onChanged: (v) => onChanged(
-                settings.copyWith(tradingBudgetUsd: (v / 500).round() * 500)),
+            onChangeStart: (v) => setState(() {
+              _draggingBudget = true;
+              _budgetDraft = v;
+            }),
+            onChanged: (v) => setState(() => _budgetDraft = v),
+            onChangeEnd: (v) {
+              final nextBudget = _snapBudget(v);
+              setState(() {
+                _draggingBudget = false;
+                _budgetDraft = null;
+              });
+              widget.onChanged(
+                settings.copyWith(tradingBudgetUsd: nextBudget),
+              );
+            },
           ),
           const SizedBox(height: 8),
           Text('Stop-Loss on new AI trades (TP = 1.5x SL)',
@@ -443,7 +504,7 @@ class _AiConfigCard extends StatelessWidget {
                 label: Text('${preset.label} (${preset.detail})'),
                 selected: preset == settings.slPreset,
                 onSelected: (_) =>
-                    onChanged(settings.copyWith(slPreset: preset)),
+                    widget.onChanged(settings.copyWith(slPreset: preset)),
               );
             }).toList(),
           ),
@@ -455,7 +516,8 @@ class _AiConfigCard extends StatelessWidget {
             final selected = auth == settings.closeAuthority;
             return InkWell(
               borderRadius: BorderRadius.circular(12),
-              onTap: () => onChanged(settings.copyWith(closeAuthority: auth)),
+              onTap: () =>
+                  widget.onChanged(settings.copyWith(closeAuthority: auth)),
               child: Padding(
                 padding: const EdgeInsets.symmetric(vertical: 8),
                 child: Row(
@@ -497,7 +559,7 @@ class _AiConfigCard extends StatelessWidget {
   }
 }
 
-class _CrashShieldAndGuardsCard extends StatelessWidget {
+class _CrashShieldAndGuardsCard extends StatefulWidget {
   const _CrashShieldAndGuardsCard({
     required this.settings,
     required this.vix,
@@ -509,8 +571,32 @@ class _CrashShieldAndGuardsCard extends StatelessWidget {
   final ValueChanged<int> onAlertPctChanged;
 
   @override
+  State<_CrashShieldAndGuardsCard> createState() =>
+      _CrashShieldAndGuardsCardState();
+}
+
+class _CrashShieldAndGuardsCardState extends State<_CrashShieldAndGuardsCard> {
+  double? _alertPctDraft;
+  bool _draggingAlert = false;
+
+  @override
+  void didUpdateWidget(covariant _CrashShieldAndGuardsCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!_draggingAlert) {
+      _alertPctDraft = null;
+    }
+  }
+
+  int _snapAlertPct(double raw) => ((raw / 5).round() * 5).clamp(10, 60);
+
+  @override
   Widget build(BuildContext context) {
-    final triggered = vix >= settings.crashShieldTriggerVix;
+    final settings = widget.settings;
+    final triggered = widget.vix >= settings.crashShieldTriggerVix;
+    final activeAlertPct = _snapAlertPct(
+      _alertPctDraft ?? settings.valueAlertLossPct.toDouble(),
+    );
+
     return SFGlassCard(
       borderColor: SFColors.riskAmber.withValues(alpha: 0.3),
       child: Column(
@@ -518,11 +604,15 @@ class _CrashShieldAndGuardsCard extends StatelessWidget {
         children: [
           Row(
             children: [
-              Text('CRASH SHIELD & PROTECTIONS',
-                  style: SFTypography.eyebrow(color: SFColors.riskAmber)),
-              const Spacer(),
+              Expanded(
+                child: Text('CRASH SHIELD & PROTECTIONS',
+                    style: SFTypography.eyebrow(color: SFColors.riskAmber)),
+              ),
+              const SizedBox(width: 8),
               SFBatchPill(
-                label: triggered ? 'TRIGGERED' : 'ARMED · VIX $vix',
+                label: triggered
+                    ? 'TRIGGERED'
+                    : 'ARMED · VIX ${widget.vix.toStringAsFixed(2)}',
                 color: triggered ? SFColors.critical : SFColors.good,
               ),
             ],
@@ -535,20 +625,34 @@ class _CrashShieldAndGuardsCard extends StatelessWidget {
           const SizedBox(height: 12),
           Row(
             children: [
-              Text('Value Alert (Drawdown email + push)',
-                  style: SFTypography.caption(color: SFColors.inkSecondary)),
-              const Spacer(),
-              Text('-${settings.valueAlertLossPct}% budget',
+              Expanded(
+                child: Text('Value Alert (Drawdown email + push)',
+                    style: SFTypography.caption(color: SFColors.inkSecondary)),
+              ),
+              const SizedBox(width: 8),
+              Text('-$activeAlertPct% budget',
                   style: SFTypography.numeric(
                       size: 13, color: SFColors.riskAmber)),
             ],
           ),
           Slider(
-            value: settings.valueAlertLossPct.toDouble(),
+            value: activeAlertPct.toDouble(),
             min: 10,
             max: 60,
             divisions: 10,
-            onChanged: (v) => onAlertPctChanged(v.round()),
+            onChangeStart: (v) => setState(() {
+              _draggingAlert = true;
+              _alertPctDraft = v;
+            }),
+            onChanged: (v) => setState(() => _alertPctDraft = v),
+            onChangeEnd: (v) {
+              final nextPct = _snapAlertPct(v);
+              setState(() {
+                _draggingAlert = false;
+                _alertPctDraft = null;
+              });
+              widget.onAlertPctChanged(nextPct);
+            },
           ),
           Text(
             'Negative Balance Protection: Automatic margin closeout of all trades if equity drops to 20% of balance.',

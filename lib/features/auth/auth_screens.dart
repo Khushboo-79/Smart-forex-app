@@ -54,108 +54,90 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     return Scaffold(
       appBar: AppBar(title: const SFBrandLogo(iconSize: 26)),
       body: SFBackdrop(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(20),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text('WELCOME BACK', style: SFTypography.eyebrow()),
-              const SizedBox(height: 6),
-              Text('Sign in to your account.', style: SFTypography.h1()),
-              const SizedBox(height: 20),
-              SFGlassCard(
-                child: Form(
-                  key: _formKey,
+        child: LayoutBuilder(
+          builder: (context, constraints) => SingleChildScrollView(
+            padding: const EdgeInsets.all(20),
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                minHeight: (constraints.maxHeight - 40).clamp(0.0, double.infinity),
+              ),
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 440),
                   child: Column(
+                    mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      TextFormField(
-                        controller: _emailCtrl,
-                        keyboardType: TextInputType.emailAddress,
-                        decoration: const InputDecoration(
-                          labelText: 'Email',
-                          hintText: 'you@example.com',
-                        ),
-                        validator: (v) =>
-                            (v == null || !v.contains('@')) ? 'Enter a valid email' : null,
-                      ),
-                      const SizedBox(height: 14),
-                      TextFormField(
-                        controller: _passCtrl,
-                        obscureText: _obscure,
-                        decoration: InputDecoration(
-                          labelText: 'Password',
-                          hintText: 'Your password',
-                          suffixIcon: IconButton(
-                            onPressed: () => setState(() => _obscure = !_obscure),
-                            icon: Icon(
-                              _obscure
-                                  ? Icons.visibility_outlined
-                                  : Icons.visibility_off_outlined,
-                              size: 20,
-                            ),
+                      Text('WELCOME BACK', style: SFTypography.eyebrow()),
+                      const SizedBox(height: 6),
+                      Text('Sign in to your account.', style: SFTypography.h1()),
+                      const SizedBox(height: 20),
+                      SFGlassCard(
+                        child: Form(
+                          key: _formKey,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              TextFormField(
+                                controller: _emailCtrl,
+                                keyboardType: TextInputType.emailAddress,
+                                decoration: const InputDecoration(
+                                  labelText: 'Email',
+                                  hintText: 'you@example.com',
+                                ),
+                                validator: (v) =>
+                                    (v == null || !v.contains('@')) ? 'Enter a valid email' : null,
+                              ),
+                              const SizedBox(height: 14),
+                              TextFormField(
+                                controller: _passCtrl,
+                                obscureText: _obscure,
+                                decoration: InputDecoration(
+                                  labelText: 'Password',
+                                  hintText: 'Your password',
+                                  suffixIcon: IconButton(
+                                    onPressed: () => setState(() => _obscure = !_obscure),
+                                    icon: Icon(
+                                      _obscure
+                                          ? Icons.visibility_outlined
+                                          : Icons.visibility_off_outlined,
+                                      size: 20,
+                                    ),
+                                  ),
+                                ),
+                                validator: (v) =>
+                                    (v == null || v.isEmpty) ? 'Password required' : null,
+                              ),
+                              const SizedBox(height: 10),
+                              Align(
+                                alignment: Alignment.centerRight,
+                                child: TextButton(
+                                  onPressed: () => context.push('/forgot'),
+                                  child: const Text('Forgot your password?'),
+                                ),
+                              ),
+                              const SizedBox(height: 10),
+                              SFGradientButton(
+                                label: 'Sign in',
+                                loading: _loading,
+                                onPressed: _submit,
+                              ),
+                            ],
                           ),
                         ),
-                        validator: (v) =>
-                            (v == null || v.isEmpty) ? 'Password required' : null,
                       ),
-                      const SizedBox(height: 10),
-                      Align(
-                        alignment: Alignment.centerRight,
+                      const SizedBox(height: 16),
+                      Center(
                         child: TextButton(
-                          onPressed: () => context.push('/forgot'),
-                          child: const Text('Forgot your password?'),
+                          onPressed: () => context.pushReplacement('/register'),
+                          child: const Text("Don't have an account? Open account"),
                         ),
-                      ),
-                      const SizedBox(height: 10),
-                      SFGradientButton(
-                        label: 'Sign in',
-                        loading: _loading,
-                        onPressed: _submit,
-                      ),
-                      const SizedBox(height: 12),
-                      SFGhostButton(
-                        label: 'Preview Practice Terminal (\$10,000)',
-                        icon: Icons.play_circle_outline_rounded,
-                        expand: true,
-                        onPressed: () => ref
-                            .read(authProvider.notifier)
-                            .enterPracticePreview(),
                       ),
                     ],
                   ),
                 ),
               ),
-              const SizedBox(height: 16),
-              Center(
-                child: TextButton(
-                  onPressed: () => context.pushReplacement('/register'),
-                  child: const Text("Don't have an account? Open account"),
-                ),
-              ),
-              Center(
-                child: Wrap(
-                  alignment: WrapAlignment.center,
-                  spacing: 8,
-                  children: [
-                    TextButton(
-                      onPressed: () => context.go('/onboarding'),
-                      child: const Text(
-                        'View onboarding tour',
-                        style: TextStyle(color: SFColors.muted, fontSize: 12.5),
-                      ),
-                    ),
-                    TextButton(
-                      onPressed: () => context.push('/'),
-                      child: const Text(
-                        'Live market briefing',
-                        style: TextStyle(color: SFColors.muted, fontSize: 12.5),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
+            ),
           ),
         ),
       ),

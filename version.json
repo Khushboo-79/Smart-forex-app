@@ -1,9 +1,9 @@
 {
-  "latest_version": "1.0.0",
-  "latest_build": 1,
+  "latest_version": "1.0.1",
+  "latest_build": 2,
   "min_supported_build": 1,
   "force_update": false,
   "apk_url": "https://github.com/Khushboo-79/Smart-forex-app/releases/latest/download/app-release.apk",
-  "sha256": "",
-  "notes": "Initial Smart Forex mobile release."
+  "sha256": "1a4394e11ed310e525b96aa879079ef938eb25eac4f9dccb7be4bca4e266ddbe",
+  "notes": "Fixed AI Trading sliders jumping during drag and centered the clean Sign In screen."
 }

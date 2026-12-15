@@ -453,6 +453,8 @@ final liveAccountSummaryProvider = Provider<AsyncValue<AccountSummary>>((ref) {
 
 /// Dual-AI Trading settings notifier.
 class AiSettingsNotifier extends AsyncNotifier<AiSettings> {
+  int _updateSeq = 0;
+
   @override
   Future<AiSettings> build() {
     ref.watch(authProvider);
@@ -460,12 +462,16 @@ class AiSettingsNotifier extends AsyncNotifier<AiSettings> {
   }
 
   Future<void> updateSettings(AiSettings next) async {
+    final seq = ++_updateSeq;
     state = AsyncData(next);
     final saved = await ref
         .read(smartForexRepositoryProvider)
         .updateAiSettings(next);
-    state = AsyncData(saved);
-    ref.read(portfolioRevisionProvider.notifier).bump();
+    // Ignore stale responses if the user already adjusted a control again.
+    if (seq == _updateSeq) {
+      state = AsyncData(saved);
+      ref.read(portfolioRevisionProvider.notifier).bump();
+    }
   }
 
   Future<void> setTradingMode(bool aiEnabled) async {

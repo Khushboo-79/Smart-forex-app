@@ -1,12 +1,16 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:smart_forex/app/app.dart';
+import 'package:smart_forex/data/models/ai_models.dart';
 import 'package:smart_forex/data/models/market_models.dart';
 import 'package:smart_forex/data/models/trading_models.dart';
 import 'package:smart_forex/data/providers/app_providers.dart';
 import 'package:smart_forex/data/repositories/smart_forex_repository.dart';
 import 'package:smart_forex/data/services/app_update_service.dart';
+import 'package:smart_forex/features/ai_trading/ai_trading_screen.dart';
 
 class _FakeUpdateService extends AppUpdateService {
   @override
@@ -134,8 +138,22 @@ void main() {
       expect(find.text('WELCOME BACK'), findsOneWidget);
       expect(find.text('Sign in to your account.'), findsOneWidget);
 
-      // 4. Sign in / enter practice -> lands on Dashboard
-      await tester.tap(find.text('Preview Practice Terminal (\$10,000)'));
+      // 4. Removed buttons must stay hidden, then sign in -> lands on Dashboard
+      expect(
+        find.text('Preview Practice Terminal (\$10,000)'),
+        findsNothing,
+      );
+      expect(find.text('View onboarding tour'), findsNothing);
+      expect(find.text('Live market briefing'), findsNothing);
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Email'),
+        'trader@smartforex.online',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Password'),
+        'password123',
+      );
+      await tester.tap(find.text('Sign in'));
       await tester.pump(const Duration(milliseconds: 500));
       await tester.pump(const Duration(milliseconds: 200));
       expect(find.text('Dashboard'), findsOneWidget);
@@ -495,10 +513,18 @@ void main() {
       await tester.pump(const Duration(milliseconds: 1700));
       await tester.pump(const Duration(milliseconds: 400));
 
-      // Skip onboarding -> enter Practice Dashboard
+      // Skip onboarding -> sign in to Practice Dashboard
       await tester.tap(find.text('Skip'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Preview Practice Terminal (\$10,000)'));
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Email'),
+        'trader@smartforex.online',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Password'),
+        'password123',
+      );
+      await tester.tap(find.text('Sign in'));
       await tester.pump(const Duration(milliseconds: 500));
       await tester.pump(const Duration(milliseconds: 300));
 
@@ -534,4 +560,129 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     },
   );
+
+  testWidgets(
+    'AI Trading sliders update locally while dragging and commit once on release',
+    (WidgetTester tester) async {
+      final trackingRepo = _TrackingAiRepo();
+      addTearDown(trackingRepo.dispose);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            smartForexRepositoryProvider.overrideWithValue(trackingRepo),
+          ],
+          child: const MaterialApp(home: Scaffold(body: AiTradingScreen())),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pump(const Duration(milliseconds: 200));
+
+      final leverageSlider = find.byType(Slider).at(0);
+      final gesture = await tester.startGesture(
+        tester.getCenter(leverageSlider),
+      );
+      await gesture.moveBy(const Offset(60, 0));
+      await tester.pump();
+      await gesture.moveBy(const Offset(-25, 0));
+      await tester.pump();
+
+      // Still dragging -> zero network writes should have happened yet
+      expect(trackingRepo.updateCalls, 0);
+
+      await gesture.up();
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pump(const Duration(milliseconds: 200));
+
+      // Exactly 1 commit after releasing the slider thumb
+      expect(trackingRepo.updateCalls, 1);
+
+      // Drag Trading Budget slider
+      final budgetSlider = find.byType(Slider).at(1);
+      await tester.ensureVisible(budgetSlider);
+      await tester.pump(const Duration(milliseconds: 200));
+      await tester.drag(budgetSlider, const Offset(50, 0));
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(trackingRepo.updateCalls, 2);
+
+      // Scroll down to reveal Crash Shield & Value Alert slider, then drag it
+      await tester.scrollUntilVisible(
+        find.text('CRASH SHIELD & PROTECTIONS'),
+        250,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pump(const Duration(milliseconds: 200));
+      final alertSlider = find.byType(Slider).last;
+      await tester.ensureVisible(alertSlider);
+      await tester.pump(const Duration(milliseconds: 200));
+      await tester.drag(alertSlider, const Offset(-80, 0));
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(trackingRepo.updateCalls, 3);
+
+      trackingRepo.dispose();
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  test(
+    'AiSettingsNotifier ignores stale out-of-order save responses',
+    () async {
+      final slowRepo = _OutOfOrderAiRepo();
+      addTearDown(slowRepo.dispose);
+
+      final container = ProviderContainer(
+        overrides: [
+          smartForexRepositoryProvider.overrideWithValue(slowRepo),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      final initial = await container.read(aiSettingsProvider.future);
+      expect(initial.leverage, 5);
+
+      // First slow save (leverage = 18) vs newer fast save (leverage = 7)
+      final c1 = Completer<AiSettings>();
+      final c2 = Completer<AiSettings>();
+      slowRepo.completers.addAll([c1, c2]);
+
+      final f1 = container
+          .read(aiSettingsProvider.notifier)
+          .updateSettings(initial.copyWith(leverage: 18));
+      final f2 = container
+          .read(aiSettingsProvider.notifier)
+          .updateSettings(initial.copyWith(leverage: 7));
+
+      // Newer save finishes first
+      c2.complete(initial.copyWith(leverage: 7));
+      await f2;
+      expect(container.read(aiSettingsProvider).requireValue.leverage, 7);
+
+      // Older delayed save finishes later — MUST NOT jump leverage back to 18
+      c1.complete(initial.copyWith(leverage: 18));
+      await f1;
+      expect(container.read(aiSettingsProvider).requireValue.leverage, 7);
+    },
+  );
+}
+
+class _TrackingAiRepo extends MockSmartForexRepository {
+  int updateCalls = 0;
+
+  @override
+  Future<AiSettings> updateAiSettings(AiSettings next) async {
+    updateCalls++;
+    return super.updateAiSettings(next);
+  }
+}
+
+class _OutOfOrderAiRepo extends MockSmartForexRepository {
+  final List<Completer<AiSettings>> completers = [];
+  int _idx = 0;
+
+  @override
+  Future<AiSettings> updateAiSettings(AiSettings next) {
+    return completers[_idx++].future;
+  }
 }
