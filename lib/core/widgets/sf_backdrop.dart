@@ -15,8 +15,10 @@ class SFBackdrop extends StatelessWidget {
         fit: StackFit.expand,
         children: [
           const IgnorePointer(
-            child: CustomPaint(
-              painter: _AuroraGridPainter(),
+            child: RepaintBoundary(
+              child: CustomPaint(
+                painter: _AuroraGridPainter(),
+              ),
             ),
           ),
           child,

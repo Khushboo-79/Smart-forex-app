@@ -327,9 +327,10 @@ class _NativeCandlestickChartState extends State<NativeCandlestickChart> {
                         });
                       }
                     },
-                    child: CustomPaint(
-                      size: Size(constraints.maxWidth, constraints.maxHeight),
-                      painter: _CandlestickPainter(
+                    child: RepaintBoundary(
+                      child: CustomPaint(
+                        size: Size(constraints.maxWidth, constraints.maxHeight),
+                        painter: _CandlestickPainter(
                         candles: slice,
                         decimals: widget.decimals,
                         axisWidth: axisWidth,
@@ -347,6 +348,7 @@ class _NativeCandlestickChartState extends State<NativeCandlestickChart> {
                         rsiValues: rsiSlice,
                         showRsi: widget.showRsi,
                       ),
+                    ),
                     ),
                   ),
                   if (effectiveSl != null && widget.onStopLossDragEnd != null)

@@ -138,13 +138,19 @@ void main() {
       expect(find.text('WELCOME BACK'), findsOneWidget);
       expect(find.text('Sign in to your account.'), findsOneWidget);
 
-      // 4. Removed buttons must stay hidden, then sign in -> lands on Dashboard
+      // 4. Removed buttons must stay hidden; Open Account <-> Sign In navigation works cleanly
       expect(
         find.text('Preview Practice Terminal (\$10,000)'),
         findsNothing,
       );
       expect(find.text('View onboarding tour'), findsNothing);
       expect(find.text('Live market briefing'), findsNothing);
+      await tester.tap(find.text("Don't have an account? Open account"));
+      await tester.pumpAndSettle();
+      expect(find.text('OPEN ACCOUNT'), findsOneWidget);
+      await tester.tap(find.text('Already have an account? Sign in'));
+      await tester.pumpAndSettle();
+      expect(find.text('Sign in to your account.'), findsOneWidget);
       await tester.enterText(
         find.widgetWithText(TextFormField, 'Email'),
         'trader@smartforex.online',
@@ -513,9 +519,13 @@ void main() {
       await tester.pump(const Duration(milliseconds: 1700));
       await tester.pump(const Duration(milliseconds: 400));
 
-      // Skip onboarding -> sign in to Practice Dashboard
+      // Skip onboarding -> update banner should already show on Sign In screen
       await tester.tap(find.text('Skip'));
       await tester.pumpAndSettle();
+      expect(
+        find.text('Update v1.2.0 available · Tap to download & install'),
+        findsOneWidget,
+      );
       await tester.enterText(
         find.widgetWithText(TextFormField, 'Email'),
         'trader@smartforex.online',

@@ -35,9 +35,9 @@ class SFGlassCard extends StatelessWidget {
         border: Border.all(color: borderColor, width: 1),
         boxShadow: const [
           BoxShadow(
-            color: Color(0x66000000),
-            blurRadius: 24,
-            offset: Offset(0, 12),
+            color: Color(0x4D000000),
+            blurRadius: 12,
+            offset: Offset(0, 6),
           ),
         ],
       ),

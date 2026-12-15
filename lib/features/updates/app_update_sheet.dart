@@ -191,9 +191,13 @@ class _AppUpdateSheet extends ConsumerWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const SFBatchPill(
-                        label: 'UP TO DATE',
-                        color: SFColors.good,
+                      SFBatchPill(
+                        label: state.phase == AppUpdatePhase.error
+                            ? 'CHECK FAILED'
+                            : 'UP TO DATE',
+                        color: state.phase == AppUpdatePhase.error
+                            ? SFColors.riskAmber
+                            : SFColors.good,
                       ),
                       const SizedBox(height: 8),
                       Text(
@@ -214,7 +218,9 @@ class _AppUpdateSheet extends ConsumerWidget {
                 ),
                 const SizedBox(height: 12),
                 SFGhostButton(
-                  label: 'Check Again',
+                  label: state.phase == AppUpdatePhase.error
+                      ? 'Try Again'
+                      : 'Check Again',
                   icon: Icons.refresh_rounded,
                   expand: true,
                   onPressed: () => notifier.checkForUpdates(manual: true),

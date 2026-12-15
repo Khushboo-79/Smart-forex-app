@@ -14,9 +14,13 @@ const String kGithubOwner = 'Khushboo-79';
 const String kGithubRepo = 'Smart-forex-app';
 
 const List<String> kUpdateManifestUrls = [
-  'https://github.com/$kGithubOwner/$kGithubRepo/releases/latest/download/version.json',
+  'https://cdn.jsdelivr.net/gh/$kGithubOwner/$kGithubRepo@main/version.json',
   'https://raw.githubusercontent.com/$kGithubOwner/$kGithubRepo/main/version.json',
+  'https://github.com/$kGithubOwner/$kGithubRepo/releases/latest/download/version.json',
 ];
+
+const String kGithubLatestReleaseApiUrl =
+    'https://api.github.com/repos/$kGithubOwner/$kGithubRepo/releases/latest';
 
 /// Parsed remote release metadata from `version.json`.
 class AppUpdateInfo {
@@ -42,9 +46,24 @@ class AppUpdateInfo {
   final String currentVersion;
   final int currentBuild;
 
-  bool get hasUpdate => latestBuild > currentBuild && apkUrl.isNotEmpty;
+  bool get hasUpdate =>
+      apkUrl.isNotEmpty &&
+      (latestBuild > currentBuild ||
+          _compareSemver(latestVersion, currentVersion) > 0);
   bool get isRequired =>
       hasUpdate && (forceUpdate || currentBuild < minSupportedBuild);
+
+  static int _compareSemver(String a, String b) {
+    final pa = a.split('.').map((s) => int.tryParse(s) ?? 0).toList();
+    final pb = b.split('.').map((s) => int.tryParse(s) ?? 0).toList();
+    final len = pa.length > pb.length ? pa.length : pb.length;
+    for (var i = 0; i < len; i++) {
+      final va = i < pa.length ? pa[i] : 0;
+      final vb = i < pb.length ? pb[i] : 0;
+      if (va != vb) return va.compareTo(vb);
+    }
+    return 0;
+  }
 
   factory AppUpdateInfo.fromJson(
     Map<String, dynamic> json, {
@@ -163,7 +182,7 @@ class AppUpdateService {
         final uri = Uri.parse('$base${sep}t=$ts');
         final res = await _client
             .get(uri, headers: const {'Accept': 'application/json'})
-            .timeout(const Duration(seconds: 7));
+            .timeout(const Duration(seconds: 15));
         if (res.statusCode >= 200 && res.statusCode < 300) {
           final decoded = jsonDecode(res.body);
           if (decoded is Map<String, dynamic>) {
@@ -178,6 +197,71 @@ class AppUpdateService {
         // Try next manifest URL cleanly.
       }
     }
+
+    // Fallback to GitHub Releases REST API (fast + reliable even if raw/download redirects lag).
+    try {
+      final res = await _client
+          .get(
+            Uri.parse(kGithubLatestReleaseApiUrl),
+            headers: const {'Accept': 'application/vnd.github+json'},
+          )
+          .timeout(const Duration(seconds: 12));
+      if (res.statusCode >= 200 && res.statusCode < 300) {
+        final decoded = jsonDecode(res.body);
+        if (decoded is Map<String, dynamic>) {
+          final tag = (decoded['tag_name'] ?? '').toString().trim();
+          final version = tag.startsWith('v') || tag.startsWith('V')
+              ? tag.substring(1)
+              : tag;
+          final assets = decoded['assets'] as List? ?? const [];
+          String apkUrl = '';
+          String versionJsonUrl = '';
+          for (final item in assets) {
+            if (item is! Map) continue;
+            final name = (item['name'] ?? '').toString().toLowerCase();
+            final url = (item['browser_download_url'] ?? '').toString().trim();
+            if (name == 'version.json' && url.isNotEmpty) {
+              versionJsonUrl = url;
+            } else if (name.endsWith('.apk') && url.isNotEmpty) {
+              apkUrl = url;
+            }
+          }
+          if (versionJsonUrl.isNotEmpty) {
+            try {
+              final vRes = await _client
+                  .get(Uri.parse(versionJsonUrl))
+                  .timeout(const Duration(seconds: 12));
+              if (vRes.statusCode >= 200 && vRes.statusCode < 300) {
+                final vDecoded = jsonDecode(vRes.body);
+                if (vDecoded is Map<String, dynamic>) {
+                  return AppUpdateInfo.fromJson(
+                    vDecoded,
+                    currentVersion: currentVersion,
+                    currentBuild: currentBuild,
+                  );
+                }
+              }
+            } catch (_) {}
+          }
+          if (version.isNotEmpty && apkUrl.isNotEmpty) {
+            return AppUpdateInfo(
+              latestVersion: version,
+              latestBuild: AppUpdateInfo._compareSemver(version, currentVersion) > 0
+                  ? currentBuild + 1
+                  : currentBuild,
+              minSupportedBuild: 1,
+              forceUpdate: false,
+              apkUrl: apkUrl,
+              sha256: '',
+              notes: (decoded['body'] ?? '').toString().trim(),
+              currentVersion: currentVersion,
+              currentBuild: currentBuild,
+            );
+          }
+        }
+      }
+    } catch (_) {}
+
     return null;
   }
 

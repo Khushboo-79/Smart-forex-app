@@ -132,17 +132,20 @@ class MarketsScreen extends ConsumerWidget {
                   separatorBuilder: (_, _) => const SizedBox(height: 8),
                   itemBuilder: (context, idx) {
                     final inst = filtered[idx];
-                    return _MarketRowCard(
-                      instrument: inst,
-                      onToggleFav: () => ref
-                          .read(smartForexRepositoryProvider)
-                          .toggleFavourite(inst.symbol),
-                      onTap: () {
-                        ref
-                            .read(selectedSymbolProvider.notifier)
-                            .select(inst.symbol);
-                        context.go('/trade');
-                      },
+                    return RepaintBoundary(
+                      child: _MarketRowCard(
+                        key: ValueKey(inst.symbol),
+                        instrument: inst,
+                        onToggleFav: () => ref
+                            .read(smartForexRepositoryProvider)
+                            .toggleFavourite(inst.symbol),
+                        onTap: () {
+                          ref
+                              .read(selectedSymbolProvider.notifier)
+                              .select(inst.symbol);
+                          context.go('/trade');
+                        },
+                      ),
                     );
                   },
                 );
@@ -161,6 +164,7 @@ class MarketsScreen extends ConsumerWidget {
 
 class _MarketRowCard extends StatelessWidget {
   const _MarketRowCard({
+    super.key,
     required this.instrument,
     required this.onToggleFav,
     required this.onTap,
@@ -242,13 +246,15 @@ class _MarketRowCard extends StatelessWidget {
               ],
             ),
           ),
-          SizedBox(
-            width: 44,
-            height: 26,
-            child: CustomPaint(
-              painter: _SparklinePainter(
-                values: instrument.sparkline,
-                color: chgColor,
+          RepaintBoundary(
+            child: SizedBox(
+              width: 44,
+              height: 26,
+              child: CustomPaint(
+                painter: _SparklinePainter(
+                  values: instrument.sparkline,
+                  color: chgColor,
+                ),
               ),
             ),
           ),

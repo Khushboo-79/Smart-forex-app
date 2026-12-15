@@ -550,48 +550,63 @@ class AppUpdateNotifier extends Notifier<AppUpdateState> {
   final bool enableAutoCheck;
   final AppUpdateService _service;
   File? _downloadedApk;
-  bool _checkedOnce = false;
+  bool _checkInFlight = false;
+  DateTime? _lastAutoCheckAt;
 
   @override
   AppUpdateState build() => const AppUpdateState();
 
   Future<void> checkForUpdates({bool manual = false}) async {
-    if (!manual && (!enableAutoCheck || _checkedOnce)) return;
-    _checkedOnce = true;
-
-    final (ver, buildNum) = await _service.readInstalledVersion();
-    state = state.copyWith(
-      phase: manual ? AppUpdatePhase.checking : state.phase,
-      clearError: true,
-      currentVersion: ver,
-      currentBuild: buildNum,
-    );
-
-    final info = await _service.fetchUpdateInfo(
-      currentVersion: ver,
-      currentBuild: buildNum,
-    );
-
-    if (info == null) {
-      state = state.copyWith(
-        phase: AppUpdatePhase.upToDate,
-        error: manual ? 'No newer update manifest found on GitHub yet.' : null,
-      );
-      return;
+    if (_checkInFlight) return;
+    if (!manual) {
+      if (!enableAutoCheck) return;
+      final now = DateTime.now();
+      if (_lastAutoCheckAt != null &&
+          now.difference(_lastAutoCheckAt!) < const Duration(minutes: 5)) {
+        return;
+      }
+      _lastAutoCheckAt = now;
     }
 
-    if (info.hasUpdate) {
+    _checkInFlight = true;
+    try {
+      final (ver, buildNum) = await _service.readInstalledVersion();
       state = state.copyWith(
-        phase: AppUpdatePhase.available,
-        info: info,
+        phase: manual ? AppUpdatePhase.checking : state.phase,
         clearError: true,
+        currentVersion: ver,
+        currentBuild: buildNum,
       );
-    } else {
-      state = state.copyWith(
-        phase: AppUpdatePhase.upToDate,
-        info: info,
-        clearError: true,
+
+      final info = await _service.fetchUpdateInfo(
+        currentVersion: ver,
+        currentBuild: buildNum,
       );
+
+      if (info == null) {
+        state = state.copyWith(
+          phase: AppUpdatePhase.error,
+          error:
+              'Unable to reach GitHub for updates. Check your internet connection and tap Try Again.',
+        );
+        return;
+      }
+
+      if (info.hasUpdate) {
+        state = state.copyWith(
+          phase: AppUpdatePhase.available,
+          info: info,
+          clearError: true,
+        );
+      } else {
+        state = state.copyWith(
+          phase: AppUpdatePhase.upToDate,
+          info: info,
+          clearError: true,
+        );
+      }
+    } finally {
+      _checkInFlight = false;
     }
   }
 

@@ -1,5 +1,3 @@
-import 'dart:ui';
-
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -137,17 +135,6 @@ class _MainTradingShell extends ConsumerStatefulWidget {
 }
 
 class _MainTradingShellState extends ConsumerState<_MainTradingShell> {
-  final Set<String> _dismissedAlertIds = {};
-  bool _forcedPromptShown = false;
-
-  @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      ref.read(appUpdateProvider.notifier).checkForUpdates();
-    });
-  }
-
   static const _tabs = [
     ('/home', 'Dashboard', Icons.dashboard_outlined, Icons.dashboard_rounded),
     ('/markets', 'Markets', Icons.show_chart_rounded, Icons.show_chart_rounded),
@@ -175,6 +162,114 @@ class _MainTradingShellState extends ConsumerState<_MainTradingShell> {
   Widget build(BuildContext context) {
     final current = _currentIndex;
     final topInset = MediaQuery.paddingOf(context).top;
+
+    return Scaffold(
+      extendBody: true,
+      body: SFBackdrop(
+        child: Column(
+          children: [
+            Container(
+              height: topInset,
+              width: double.infinity,
+              decoration: const BoxDecoration(
+                color: Color(0xF00A0F19),
+                border: Border(
+                  bottom: BorderSide(color: SFColors.glassBorder, width: 0.7),
+                ),
+              ),
+            ),
+            const _TopAlertBanner(),
+            Expanded(
+              child: MediaQuery.removePadding(
+                context: context,
+                removeTop: true,
+                child: widget.child,
+              ),
+            ),
+          ],
+        ),
+      ),
+      bottomNavigationBar: RepaintBoundary(
+        child: Padding(
+          padding: EdgeInsets.fromLTRB(
+            14,
+            0,
+            14,
+            MediaQuery.paddingOf(context).bottom + 10,
+          ),
+          child: Container(
+            height: 62,
+            decoration: BoxDecoration(
+              gradient: SFColors.glassSurfaceGradient,
+              color: SFColors.surface.withValues(alpha: 0.94),
+              borderRadius: BorderRadius.circular(100),
+              border: Border.all(color: SFColors.glassBorder),
+              boxShadow: const [
+                BoxShadow(
+                  color: Color(0x55000000),
+                  blurRadius: 12,
+                  offset: Offset(0, 6),
+                ),
+              ],
+            ),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceAround,
+              children: List.generate(_tabs.length, (i) {
+                final tab = _tabs[i];
+                final active = i == current;
+                final activeColor = tab.$1 == '/ai'
+                    ? SFColors.actorAi
+                    : SFColors.accentCyan;
+
+                return Expanded(
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(100),
+                    onTap: () => context.go(tab.$1),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(
+                          active ? tab.$4 : tab.$3,
+                          size: 21,
+                          color: active ? activeColor : SFColors.muted,
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          tab.$2,
+                          style: TextStyle(
+                            fontSize: 10.5,
+                            fontWeight: active
+                                ? FontWeight.w700
+                                : FontWeight.w500,
+                            color: active ? activeColor : SFColors.muted,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              }),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _TopAlertBanner extends ConsumerStatefulWidget {
+  const _TopAlertBanner();
+
+  @override
+  ConsumerState<_TopAlertBanner> createState() => _TopAlertBannerState();
+}
+
+class _TopAlertBannerState extends ConsumerState<_TopAlertBanner> {
+  final Set<String> _dismissedAlertIds = {};
+  bool _forcedPromptShown = false;
+
+  @override
+  Widget build(BuildContext context) {
     final account = ref.watch(liveAccountSummaryProvider).asData?.value;
     final briefing = ref.watch(engineBriefingProvider).asData?.value;
     final alerts = ref.watch(priceAlertsProvider).asData?.value ?? const [];
@@ -235,143 +330,54 @@ class _MainTradingShellState extends ConsumerState<_MainTradingShell> {
       }
     }
 
-    return Scaffold(
-      extendBody: true,
-      body: SFBackdrop(
-        child: Column(
-          children: [
-            Container(
-              height: topInset,
-              width: double.infinity,
-              decoration: const BoxDecoration(
-                color: Color(0xF00A0F19),
-                border: Border(
-                  bottom: BorderSide(color: SFColors.glassBorder, width: 0.7),
-                ),
+    if (bannerText == null) return const SizedBox.shrink();
+
+    return Material(
+      color: bannerColor.withValues(alpha: 0.16),
+      child: InkWell(
+        onTap: onTapBanner,
+        child: Container(
+          width: double.infinity,
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+          decoration: BoxDecoration(
+            border: Border(
+              bottom: BorderSide(
+                color: bannerColor.withValues(alpha: 0.45),
+                width: 0.8,
               ),
             ),
-            if (bannerText != null)
-              Material(
-                color: bannerColor.withValues(alpha: 0.16),
-                child: InkWell(
-                  onTap: onTapBanner,
-                  child: Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 14,
-                      vertical: 8,
-                    ),
-                    decoration: BoxDecoration(
-                      border: Border(
-                        bottom: BorderSide(
-                          color: bannerColor.withValues(alpha: 0.45),
-                          width: 0.8,
-                        ),
-                      ),
-                    ),
-                    child: Row(
-                      children: [
-                        Icon(bannerIcon, size: 16, color: bannerColor),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            bannerText,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w600,
-                              color: bannerColor,
-                            ),
-                          ),
-                        ),
-                        if (onDismissBanner != null)
-                          IconButton(
-                            padding: EdgeInsets.zero,
-                            constraints: const BoxConstraints(
-                              minWidth: 24,
-                              minHeight: 24,
-                            ),
-                            onPressed: onDismissBanner,
-                            icon: Icon(
-                              Icons.close_rounded,
-                              size: 16,
-                              color: bannerColor,
-                            ),
-                          ),
-                      ],
-                    ),
+          ),
+          child: Row(
+            children: [
+              Icon(bannerIcon, size: 16, color: bannerColor),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  bannerText,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: bannerColor,
                   ),
                 ),
               ),
-            Expanded(
-              child: MediaQuery.removePadding(
-                context: context,
-                removeTop: true,
-                child: widget.child,
-              ),
-            ),
-          ],
-        ),
-      ),
-      bottomNavigationBar: Padding(
-        padding: EdgeInsets.fromLTRB(
-          14,
-          0,
-          14,
-          MediaQuery.paddingOf(context).bottom + 10,
-        ),
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(100),
-          child: BackdropFilter(
-            filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
-            child: Container(
-              height: 62,
-              decoration: BoxDecoration(
-                gradient: SFColors.glassSurfaceGradient,
-                color: SFColors.surface.withValues(alpha: 0.84),
-                borderRadius: BorderRadius.circular(100),
-                border: Border.all(color: SFColors.glassBorder),
-              ),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceAround,
-                children: List.generate(_tabs.length, (i) {
-                  final tab = _tabs[i];
-                  final active = i == current;
-                  final activeColor = tab.$1 == '/ai'
-                      ? SFColors.actorAi
-                      : SFColors.accentCyan;
-
-                  return Expanded(
-                    child: InkWell(
-                      borderRadius: BorderRadius.circular(100),
-                      onTap: () => context.go(tab.$1),
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Icon(
-                            active ? tab.$4 : tab.$3,
-                            size: 21,
-                            color: active ? activeColor : SFColors.muted,
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            tab.$2,
-                            style: TextStyle(
-                              fontSize: 10.5,
-                              fontWeight: active
-                                  ? FontWeight.w700
-                                  : FontWeight.w500,
-                              color: active ? activeColor : SFColors.muted,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  );
-                }),
-              ),
-            ),
+              if (onDismissBanner != null)
+                IconButton(
+                  padding: EdgeInsets.zero,
+                  constraints: const BoxConstraints(
+                    minWidth: 24,
+                    minHeight: 24,
+                  ),
+                  onPressed: onDismissBanner,
+                  icon: Icon(
+                    Icons.close_rounded,
+                    size: 16,
+                    color: bannerColor,
+                  ),
+                ),
+            ],
           ),
         ),
       ),

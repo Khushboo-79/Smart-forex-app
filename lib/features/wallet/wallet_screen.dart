@@ -17,7 +17,6 @@ class WalletScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final user = ref.watch(authProvider);
     final mode = ref.watch(accountModeProvider);
-    final accountAsync = ref.watch(liveAccountSummaryProvider);
     final txAsync = ref.watch(walletTransactionsProvider);
 
     return SafeArea(
@@ -115,23 +114,7 @@ class WalletScreen extends ConsumerWidget {
                     }).toList(),
                   ),
                   const SizedBox(height: 12),
-                  accountAsync.when(
-                    skipLoadingOnReload: true,
-                    data: (acc) => _AccountMetricsCard(
-                      summary: acc,
-                      onDeposit: () => openAddFundsSheet(context, ref),
-                      onPracticeFunds: () =>
-                          openPracticeFundsSheet(context, ref),
-                      onWithdraw: () => openWithdrawFundsSheet(context, ref),
-                      onSwitchToReal: () => ref
-                          .read(accountModeProvider.notifier)
-                          .setMode(AccountMode.real),
-                    ),
-                    loading: () =>
-                        const Center(child: CircularProgressIndicator()),
-                    error: (e, _) =>
-                        Text('Account error: $e', style: SFTypography.body()),
-                  ),
+                  const _WalletAccountSection(),
                   const SizedBox(height: 16),
                   Text(
                     mode == AccountMode.practice
@@ -294,6 +277,28 @@ class WalletScreen extends ConsumerWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+class _WalletAccountSection extends ConsumerWidget {
+  const _WalletAccountSection();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final accountAsync = ref.watch(liveAccountSummaryProvider);
+    return accountAsync.when(
+      skipLoadingOnReload: true,
+      data: (acc) => _AccountMetricsCard(
+        summary: acc,
+        onDeposit: () => openAddFundsSheet(context, ref),
+        onPracticeFunds: () => openPracticeFundsSheet(context, ref),
+        onWithdraw: () => openWithdrawFundsSheet(context, ref),
+        onSwitchToReal: () =>
+            ref.read(accountModeProvider.notifier).setMode(AccountMode.real),
+      ),
+      loading: () => const Center(child: CircularProgressIndicator()),
+      error: (e, _) => Text('Account error: $e', style: SFTypography.body()),
     );
   }
 }

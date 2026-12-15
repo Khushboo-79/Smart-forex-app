@@ -29,6 +29,11 @@ class RemoteSmartForexRepository implements SmartForexRepository {
   http.Client? _sseClient;
   bool _sseActive = false;
   Timer? _sseFallbackTimer;
+  Timer? _marketEmitTimer;
+  DateTime _lastMarketEmitAt = DateTime.fromMillisecondsSinceEpoch(0);
+  Future<Map<String, dynamic>>? _tradeAccountInFlight;
+  Map<String, dynamic>? _tradeAccountCache;
+  DateTime? _tradeAccountCacheAt;
 
   static const _sessionKey = 'sp_session';
   static const _favsKey = 'favourite_symbols';
@@ -81,6 +86,8 @@ class RemoteSmartForexRepository implements SmartForexRepository {
     String path,
     Map<String, dynamic> body,
   ) async {
+    _tradeAccountCache = null;
+    _tradeAccountCacheAt = null;
     final res = await _client.post(
       Uri.parse('$_baseUrl$path'),
       headers: _headers(isPost: true),
@@ -100,6 +107,29 @@ class RemoteSmartForexRepository implements SmartForexRepository {
       );
     }
     return jsonDecode(res.body) as Map<String, dynamic>;
+  }
+
+  Future<Map<String, dynamic>> _getTradeAccountDeduped() async {
+    final cached = _tradeAccountCache;
+    final cachedAt = _tradeAccountCacheAt;
+    if (cached != null &&
+        cachedAt != null &&
+        DateTime.now().difference(cachedAt) <
+            const Duration(milliseconds: 600)) {
+      return cached;
+    }
+    final existing = _tradeAccountInFlight;
+    if (existing != null) return existing;
+
+    final future = _get('/api/trade/account').then((data) {
+      _tradeAccountCache = data;
+      _tradeAccountCacheAt = DateTime.now();
+      return data;
+    }).whenComplete(() {
+      _tradeAccountInFlight = null;
+    });
+    _tradeAccountInFlight = future;
+    return future;
   }
 
   Map<String, dynamic>? _tryDecodeJson(String s) {
@@ -508,6 +538,29 @@ class RemoteSmartForexRepository implements SmartForexRepository {
     _sseClient = null;
     _sseFallbackTimer?.cancel();
     _sseFallbackTimer = null;
+    _marketEmitTimer?.cancel();
+    _marketEmitTimer = null;
+  }
+
+  void _scheduleMarketsEmit() {
+    if (_marketsController.isClosed) return;
+    final elapsed = DateTime.now().difference(_lastMarketEmitAt);
+    const minInterval = Duration(milliseconds: 400);
+    if (elapsed >= minInterval) {
+      _marketEmitTimer?.cancel();
+      _marketEmitTimer = null;
+      _lastMarketEmitAt = DateTime.now();
+      _marketsController.add(_marketCache);
+      return;
+    }
+    if (_marketEmitTimer?.isActive ?? false) return;
+    _marketEmitTimer = Timer(minInterval - elapsed, () {
+      _marketEmitTimer = null;
+      if (!_marketsController.isClosed) {
+        _lastMarketEmitAt = DateTime.now();
+        _marketsController.add(_marketCache);
+      }
+    });
   }
 
   Future<void> _connectSse() async {
@@ -580,12 +633,9 @@ class RemoteSmartForexRepository implements SmartForexRepository {
 
         if (isFull) {
           _applyFullQuotes(quotes);
-        } else {
-          _applyDeltaQuotes(quotes);
-        }
-
-        if (!_marketsController.isClosed) {
-          _marketsController.add(_marketCache);
+          _scheduleMarketsEmit();
+        } else if (_applyDeltaQuotes(quotes)) {
+          _scheduleMarketsEmit();
         }
       } catch (_) {}
     }
@@ -660,7 +710,9 @@ class RemoteSmartForexRepository implements SmartForexRepository {
     _marketCache = updated;
   }
 
-  void _applyDeltaQuotes(Map<String, dynamic> quotes) {
+  bool _applyDeltaQuotes(Map<String, dynamic> quotes) {
+    if (quotes.isEmpty) return false;
+    bool changed = false;
     _marketCache = _marketCache
         .map((m) {
           final q = quotes[m.symbol];
@@ -680,17 +732,28 @@ class RemoteSmartForexRepository implements SmartForexRepository {
               : ((dayOpen != null && dayOpen > 0 && mid > 0)
                     ? ((mid - dayOpen) / dayOpen) * 100.0
                     : m.changePct);
+          final resolvedSpread = liveSpread ?? m.liveSpreadPips;
+          if (bid == m.bid &&
+              ask == m.ask &&
+              nextChg == m.changePct &&
+              resolvedSpread == m.liveSpreadPips) {
+            return m;
+          }
+          changed = true;
           return m.copyWith(
             bid: bid,
             ask: ask,
             lastTickUp: bid >= m.bid,
-            sparkline: [...m.sparkline.skip(1), bid],
+            sparkline: bid == m.bid
+                ? m.sparkline
+                : [...m.sparkline.skip(1), bid],
             changePct: nextChg,
             dayOpen: dayOpen,
-            liveSpreadPips: liveSpread ?? m.liveSpreadPips,
+            liveSpreadPips: resolvedSpread,
           );
         })
         .toList(growable: false);
+    return changed;
   }
 
   void _startFallbackPolling() {
@@ -702,9 +765,8 @@ class RemoteSmartForexRepository implements SmartForexRepository {
           '/api/trade/quotes?symbols=${_marketCache.map((m) => m.symbol).join(",")}',
         );
         final quotes = data['quotes'] as Map<String, dynamic>? ?? {};
-        _applyDeltaQuotes(quotes);
-        if (!_marketsController.isClosed) {
-          _marketsController.add(_marketCache);
+        if (_applyDeltaQuotes(quotes)) {
+          _scheduleMarketsEmit();
         }
       } catch (_) {}
     });
@@ -958,7 +1020,7 @@ class RemoteSmartForexRepository implements SmartForexRepository {
   @override
   Future<AccountSummary> fetchAccountSummary(AccountMode requestedMode) async {
     try {
-      final data = await _get('/api/trade/account');
+      final data = await _getTradeAccountDeduped();
       final balance = ((data['balance'] ?? 0) as num).toDouble();
       final openPnl = ((data['open_pnl'] ?? 0) as num).toDouble();
       final margin = ((data['margin'] ?? 0) as num).toDouble();
@@ -1068,7 +1130,7 @@ class RemoteSmartForexRepository implements SmartForexRepository {
 
   @override
   Future<List<TradePosition>> fetchPositions(AccountMode mode) async {
-    final data = await _get('/api/trade/account');
+    final data = await _getTradeAccountDeduped();
     final positions = data['positions'] as List? ?? [];
     final orders = data['orders'] as List? ?? [];
 
@@ -1391,7 +1453,7 @@ class RemoteSmartForexRepository implements SmartForexRepository {
 
   @override
   Future<List<PriceAlert>> fetchAlerts() async {
-    final data = await _get('/api/trade/account');
+    final data = await _getTradeAccountDeduped();
     final raw = data['alerts'] as List? ?? [];
     return raw.whereType<Map<String, dynamic>>().map((a) {
       return PriceAlert(

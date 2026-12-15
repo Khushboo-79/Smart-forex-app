@@ -23,9 +23,6 @@ class BriefingScreen extends ConsumerWidget {
     final user = ref.watch(authProvider);
     final briefingAsync = ref.watch(engineBriefingProvider);
     final mode = ref.watch(accountModeProvider);
-    final accountAsync = user != null
-        ? ref.watch(liveAccountSummaryProvider)
-        : null;
 
     final body = CustomScrollView(
       slivers: [
@@ -45,79 +42,8 @@ class BriefingScreen extends ConsumerWidget {
                     ref.read(accountModeProvider.notifier).setMode(m),
               ),
               const SizedBox(height: 18),
-              if (user != null && accountAsync != null) ...[
-                accountAsync.when(
-                  skipLoadingOnReload: true,
-                  data: (acc) => _QuickAccountBanner(
-                    summary: acc,
-                    onSelectTradingMode: (aiOn) async {
-                      try {
-                        await ref
-                            .read(aiSettingsProvider.notifier)
-                            .setTradingMode(aiOn);
-                        if (context.mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(
-                              content: Text(
-                                aiOn
-                                    ? 'AI Trading enabled.'
-                                    : 'Manual Trading enabled.',
-                              ),
-                            ),
-                          );
-                        }
-                      } catch (e) {
-                        if (context.mounted) {
-                          ScaffoldMessenger.of(
-                            context,
-                          ).showSnackBar(SnackBar(content: Text(e.toString())));
-                        }
-                      }
-                    },
-                    onAddFunds: () => openAddFundsSheet(context, ref),
-                    onPracticeFunds: () => openPracticeFundsSheet(context, ref),
-                    onWithdraw: () => openWithdrawFundsSheet(context, ref),
-                    onSwitchToReal: () => ref
-                        .read(accountModeProvider.notifier)
-                        .setMode(AccountMode.real),
-                    onOpenAi: () => context.go('/ai'),
-                    onOpenTrade: () => context.go('/trade'),
-                  ),
-                  loading: () => const SFGlassCard(
-                    child: SizedBox(
-                      height: 112,
-                      child: Center(
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      ),
-                    ),
-                  ),
-                  error: (e, _) => SFGlassCard(
-                    borderColor: SFColors.riskAmber.withValues(alpha: 0.35),
-                    child: Row(
-                      children: [
-                        const Icon(
-                          Icons.info_outline_rounded,
-                          color: SFColors.riskAmber,
-                          size: 20,
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Text(
-                            e.toString(),
-                            style: SFTypography.caption(
-                              color: SFColors.inkSecondary,
-                            ),
-                          ),
-                        ),
-                        TextButton(
-                          onPressed: () =>
-                              ref.invalidate(accountSummaryProvider),
-                          child: const Text('Retry'),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
+              if (user != null) ...[
+                const _LiveAccountBannerSection(),
                 const SizedBox(height: 20),
               ] else ...[
                 _HeroSection(
@@ -185,6 +111,79 @@ class BriefingScreen extends ConsumerWidget {
 
     if (embeddedInShell) return scrollable;
     return Scaffold(body: SFBackdrop(child: scrollable));
+  }
+}
+
+class _LiveAccountBannerSection extends ConsumerWidget {
+  const _LiveAccountBannerSection();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final accountAsync = ref.watch(liveAccountSummaryProvider);
+    return accountAsync.when(
+      skipLoadingOnReload: true,
+      data: (acc) => _QuickAccountBanner(
+        summary: acc,
+        onSelectTradingMode: (aiOn) async {
+          try {
+            await ref.read(aiSettingsProvider.notifier).setTradingMode(aiOn);
+            if (context.mounted) {
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(
+                  content: Text(
+                    aiOn ? 'AI Trading enabled.' : 'Manual Trading enabled.',
+                  ),
+                ),
+              );
+            }
+          } catch (e) {
+            if (context.mounted) {
+              ScaffoldMessenger.of(
+                context,
+              ).showSnackBar(SnackBar(content: Text(e.toString())));
+            }
+          }
+        },
+        onAddFunds: () => openAddFundsSheet(context, ref),
+        onPracticeFunds: () => openPracticeFundsSheet(context, ref),
+        onWithdraw: () => openWithdrawFundsSheet(context, ref),
+        onSwitchToReal: () =>
+            ref.read(accountModeProvider.notifier).setMode(AccountMode.real),
+        onOpenAi: () => context.go('/ai'),
+        onOpenTrade: () => context.go('/trade'),
+      ),
+      loading: () => const SFGlassCard(
+        child: SizedBox(
+          height: 112,
+          child: Center(
+            child: CircularProgressIndicator(strokeWidth: 2),
+          ),
+        ),
+      ),
+      error: (e, _) => SFGlassCard(
+        borderColor: SFColors.riskAmber.withValues(alpha: 0.35),
+        child: Row(
+          children: [
+            const Icon(
+              Icons.info_outline_rounded,
+              color: SFColors.riskAmber,
+              size: 20,
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                e.toString(),
+                style: SFTypography.caption(color: SFColors.inkSecondary),
+              ),
+            ),
+            TextButton(
+              onPressed: () => ref.invalidate(accountSummaryProvider),
+              child: const Text('Retry'),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 }
 

@@ -16,7 +16,14 @@ class AiTradingScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final settingsAsync = ref.watch(aiSettingsProvider);
     final briefingAsync = ref.watch(engineBriefingProvider);
-    final accountAsync = ref.watch(liveAccountSummaryProvider);
+    final needsRealMin = ref.watch(
+      liveAccountSummaryProvider.select((accAsync) {
+        final account = accAsync.asData?.value;
+        return account != null &&
+            account.mode == AccountMode.real &&
+            account.balance < 2000;
+      }),
+    );
     final logsAsync = ref.watch(aiDecisionLogsProvider);
     final positionsAsync = ref.watch(positionsProvider);
 
@@ -24,11 +31,7 @@ class AiTradingScreen extends ConsumerWidget {
       bottom: false,
       child: settingsAsync.when(
         data: (settings) {
-          final account = accountAsync.asData?.value;
           final briefing = briefingAsync.asData?.value;
-          final needsRealMin = account != null &&
-              account.mode == AccountMode.real &&
-              account.balance < 2000;
 
           final openAiTrades = (positionsAsync.asData?.value ?? const [])
               .where((p) => p.isOpen && !p.isPending && p.actor == TradeActor.ai)

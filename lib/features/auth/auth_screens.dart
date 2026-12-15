@@ -8,6 +8,7 @@ import '../../core/widgets/sf_backdrop.dart';
 import '../../core/widgets/sf_brand_logo.dart';
 import '../../core/widgets/sf_glass_card.dart';
 import '../../data/providers/app_providers.dart';
+import '../updates/app_update_sheet.dart';
 
 /// Sign in screen matching `/login` on smartforex.online (Email + Password, no OAuth/CAPTCHA).
 class LoginScreen extends ConsumerStatefulWidget {
@@ -51,94 +52,170 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final updateState = ref.watch(appUpdateProvider);
     return Scaffold(
       appBar: AppBar(title: const SFBrandLogo(iconSize: 26)),
       body: SFBackdrop(
-        child: LayoutBuilder(
-          builder: (context, constraints) => SingleChildScrollView(
-            padding: const EdgeInsets.all(20),
-            child: ConstrainedBox(
-              constraints: BoxConstraints(
-                minHeight: (constraints.maxHeight - 40).clamp(0.0, double.infinity),
-              ),
-              child: Center(
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 440),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text('WELCOME BACK', style: SFTypography.eyebrow()),
-                      const SizedBox(height: 6),
-                      Text('Sign in to your account.', style: SFTypography.h1()),
-                      const SizedBox(height: 20),
-                      SFGlassCard(
-                        child: Form(
-                          key: _formKey,
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              TextFormField(
-                                controller: _emailCtrl,
-                                keyboardType: TextInputType.emailAddress,
-                                decoration: const InputDecoration(
-                                  labelText: 'Email',
-                                  hintText: 'you@example.com',
-                                ),
-                                validator: (v) =>
-                                    (v == null || !v.contains('@')) ? 'Enter a valid email' : null,
-                              ),
-                              const SizedBox(height: 14),
-                              TextFormField(
-                                controller: _passCtrl,
-                                obscureText: _obscure,
-                                decoration: InputDecoration(
-                                  labelText: 'Password',
-                                  hintText: 'Your password',
-                                  suffixIcon: IconButton(
-                                    onPressed: () => setState(() => _obscure = !_obscure),
-                                    icon: Icon(
-                                      _obscure
-                                          ? Icons.visibility_outlined
-                                          : Icons.visibility_off_outlined,
-                                      size: 20,
-                                    ),
-                                  ),
-                                ),
-                                validator: (v) =>
-                                    (v == null || v.isEmpty) ? 'Password required' : null,
-                              ),
-                              const SizedBox(height: 10),
-                              Align(
-                                alignment: Alignment.centerRight,
-                                child: TextButton(
-                                  onPressed: () => context.push('/forgot'),
-                                  child: const Text('Forgot your password?'),
-                                ),
-                              ),
-                              const SizedBox(height: 10),
-                              SFGradientButton(
-                                label: 'Sign in',
-                                loading: _loading,
-                                onPressed: _submit,
-                              ),
-                            ],
+        child: Column(
+          children: [
+            if (updateState.shouldShowBanner)
+              Material(
+                color: SFColors.good.withValues(alpha: 0.16),
+                child: InkWell(
+                  onTap: () => openAppUpdateSheet(context),
+                  child: Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 8,
+                    ),
+                    decoration: BoxDecoration(
+                      border: Border(
+                        bottom: BorderSide(
+                          color: SFColors.good.withValues(alpha: 0.45),
+                          width: 0.8,
+                        ),
+                      ),
+                    ),
+                    child: Row(
+                      children: [
+                        const Icon(
+                          Icons.system_update_rounded,
+                          size: 16,
+                          color: SFColors.good,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            'Update v${updateState.info!.latestVersion} available · Tap to download & install',
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: SFColors.good,
+                            ),
                           ),
                         ),
-                      ),
-                      const SizedBox(height: 16),
-                      Center(
-                        child: TextButton(
-                          onPressed: () => context.pushReplacement('/register'),
-                          child: const Text("Don't have an account? Open account"),
+                        if (!updateState.info!.isRequired)
+                          IconButton(
+                            padding: EdgeInsets.zero,
+                            constraints: const BoxConstraints(
+                              minWidth: 24,
+                              minHeight: 24,
+                            ),
+                            onPressed: () => ref
+                                .read(appUpdateProvider.notifier)
+                                .dismissCurrentBanner(),
+                            icon: const Icon(
+                              Icons.close_rounded,
+                              size: 16,
+                              color: SFColors.good,
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            Expanded(
+              child: LayoutBuilder(
+                builder: (context, constraints) => SingleChildScrollView(
+                  padding: const EdgeInsets.all(20),
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(
+                      minHeight:
+                          (constraints.maxHeight - 40).clamp(0.0, double.infinity),
+                    ),
+                    child: Center(
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 440),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text('WELCOME BACK', style: SFTypography.eyebrow()),
+                            const SizedBox(height: 6),
+                            Text('Sign in to your account.',
+                                style: SFTypography.h1()),
+                            const SizedBox(height: 20),
+                            SFGlassCard(
+                              child: Form(
+                                key: _formKey,
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    TextFormField(
+                                      controller: _emailCtrl,
+                                      keyboardType: TextInputType.emailAddress,
+                                      decoration: const InputDecoration(
+                                        labelText: 'Email',
+                                        hintText: 'you@example.com',
+                                      ),
+                                      validator: (v) =>
+                                          (v == null || !v.contains('@'))
+                                              ? 'Enter a valid email'
+                                              : null,
+                                    ),
+                                    const SizedBox(height: 14),
+                                    TextFormField(
+                                      controller: _passCtrl,
+                                      obscureText: _obscure,
+                                      decoration: InputDecoration(
+                                        labelText: 'Password',
+                                        hintText: 'Your password',
+                                        suffixIcon: IconButton(
+                                          onPressed: () =>
+                                              setState(() => _obscure = !_obscure),
+                                          icon: Icon(
+                                            _obscure
+                                                ? Icons.visibility_outlined
+                                                : Icons.visibility_off_outlined,
+                                            size: 20,
+                                          ),
+                                        ),
+                                      ),
+                                      validator: (v) =>
+                                          (v == null || v.isEmpty)
+                                              ? 'Password required'
+                                              : null,
+                                    ),
+                                    const SizedBox(height: 10),
+                                    Align(
+                                      alignment: Alignment.centerRight,
+                                      child: TextButton(
+                                        onPressed: () => context.push('/forgot'),
+                                        child: const Text(
+                                            'Forgot your password?'),
+                                      ),
+                                    ),
+                                    const SizedBox(height: 10),
+                                    SFGradientButton(
+                                      label: 'Sign in',
+                                      loading: _loading,
+                                      onPressed: _submit,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                            const SizedBox(height: 16),
+                            Center(
+                              child: TextButton(
+                                onPressed: () => context.push('/register'),
+                                child: const Text(
+                                    "Don't have an account? Open account"),
+                              ),
+                            ),
+                          ],
                         ),
                       ),
-                    ],
+                    ),
                   ),
                 ),
               ),
             ),
-          ),
+          ],
         ),
       ),
     );
@@ -276,7 +353,14 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                   ),
                 ),
               ),
-              const SizedBox(height: 16),
+              const SizedBox(height: 12),
+              Center(
+                child: TextButton(
+                  onPressed: () => context.go('/login'),
+                  child: const Text('Already have an account? Sign in'),
+                ),
+              ),
+              const SizedBox(height: 12),
               SFGlassCard(
                 borderColor: SFColors.good.withValues(alpha: 0.28),
                 child: Column(
