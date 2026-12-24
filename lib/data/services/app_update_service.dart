@@ -14,7 +14,7 @@ const String kGithubOwner = 'Khushboo-79';
 const String kGithubRepo = 'Smart-forex-app';
 
 const List<String> kUpdateManifestUrls = [
-  'https://cdn.jsdelivr.net/gh/$kGithubOwner/$kGithubRepo@main/version.json',
+  'https://api.github.com/repos/$kGithubOwner/$kGithubRepo/contents/version.json',
   'https://raw.githubusercontent.com/$kGithubOwner/$kGithubRepo/main/version.json',
   'https://github.com/$kGithubOwner/$kGithubRepo/releases/latest/download/version.json',
 ];
@@ -178,10 +178,19 @@ class AppUpdateService {
     final ts = DateTime.now().millisecondsSinceEpoch;
     for (final base in _manifestUrls) {
       try {
-        final sep = base.contains('?') ? '&' : '?';
-        final uri = Uri.parse('$base${sep}t=$ts');
+        final isContentsApi = base.contains('api.github.com/repos/');
+        final uri = isContentsApi
+            ? Uri.parse(base)
+            : Uri.parse('$base${base.contains('?') ? '&' : '?'}t=$ts');
         final res = await _client
-            .get(uri, headers: const {'Accept': 'application/json'})
+            .get(
+              uri,
+              headers: {
+                'Accept': isContentsApi
+                    ? 'application/vnd.github.raw+json'
+                    : 'application/json',
+              },
+            )
             .timeout(const Duration(seconds: 15));
         if (res.statusCode >= 200 && res.statusCode < 300) {
           final decoded = jsonDecode(res.body);

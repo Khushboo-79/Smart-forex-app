@@ -1,9 +1,9 @@
 {
-  "latest_version": "1.0.2",
-  "latest_build": 3,
+  "latest_version": "1.0.3",
+  "latest_build": 4,
   "min_supported_build": 1,
   "force_update": false,
   "apk_url": "https://github.com/Khushboo-79/Smart-forex-app/releases/latest/download/app-release.apk",
-  "sha256": "be83b6b6baa0d3f1ee54a8da77db3af363cde6882635c6260988d49341157c31",
-  "notes": "Faster scrolling & SSE throttling, Sign-In & 4G OTA update checks, and Sign-In link on Open Account."
+  "sha256": "4a81caa038caf4951574bb21a1a508f497cbfaad1c8fd2a642aa459e9b9d29dc",
+  "notes": "Live FCM trade & wallet push notifications, fixed opaque bottom nav bar, Back navigation across tabs, cleaner Dashboard, and reliable OTA checks."
 }

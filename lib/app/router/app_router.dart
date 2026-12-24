@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -56,7 +57,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         return loc == '/unlock' ? null : '/unlock';
       }
       if (user != null && loc == '/unlock' && !bio.isLocked) {
-        return user.emailVerified ? '/home' : '/verify';
+        return user.emailVerified
+            ? (ref.read(pushNotificationServiceProvider).consumePendingRoute() ??
+                '/home')
+            : '/verify';
       }
       if (user != null && !user.emailVerified) {
         const allowedUnverified = {
@@ -153,6 +157,33 @@ class _MainTradingShellState extends ConsumerState<_MainTradingShell> {
     ),
   ];
 
+  late final List<String> _tabHistory;
+  bool _handlingBack = false;
+  DateTime? _lastBackPressedAt;
+
+  @override
+  void initState() {
+    super.initState();
+    final initial = _tabs[_currentIndex].$1;
+    _tabHistory = initial == '/home' ? ['/home'] : ['/home', initial];
+  }
+
+  @override
+  void didUpdateWidget(covariant _MainTradingShell oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final next = _tabs[_currentIndex].$1;
+    if (_handlingBack) {
+      _handlingBack = false;
+      return;
+    }
+    if (_tabHistory.isEmpty || _tabHistory.last != next) {
+      _tabHistory.add(next);
+      if (_tabHistory.length > 20) {
+        _tabHistory.removeAt(0);
+      }
+    }
+  }
+
   int get _currentIndex {
     final idx = _tabs.indexWhere((t) => widget.location.startsWith(t.$1));
     return idx < 0 ? 0 : idx;
@@ -163,92 +194,131 @@ class _MainTradingShellState extends ConsumerState<_MainTradingShell> {
     final current = _currentIndex;
     final topInset = MediaQuery.paddingOf(context).top;
 
-    return Scaffold(
-      extendBody: true,
-      body: SFBackdrop(
-        child: Column(
-          children: [
-            Container(
-              height: topInset,
-              width: double.infinity,
-              decoration: const BoxDecoration(
-                color: Color(0xF00A0F19),
-                border: Border(
-                  bottom: BorderSide(color: SFColors.glassBorder, width: 0.7),
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) return;
+        if (_tabHistory.length > 1) {
+          _tabHistory.removeLast();
+          final prev = _tabHistory.last;
+          _handlingBack = true;
+          context.go(prev);
+          return;
+        }
+        if (current != 0) {
+          _tabHistory
+            ..clear()
+            ..add('/home');
+          _handlingBack = true;
+          context.go('/home');
+          return;
+        }
+        final now = DateTime.now();
+        if (_lastBackPressedAt != null &&
+            now.difference(_lastBackPressedAt!) < const Duration(seconds: 2)) {
+          SystemNavigator.pop();
+          return;
+        }
+        _lastBackPressedAt = now;
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            const SnackBar(
+              content: Text('Press back again to exit Smart Forex'),
+              duration: Duration(seconds: 2),
+            ),
+          );
+      },
+      child: Scaffold(
+        extendBody: true,
+        body: SFBackdrop(
+          child: Column(
+            children: [
+              Container(
+                height: topInset,
+                width: double.infinity,
+                decoration: const BoxDecoration(
+                  color: Color(0xF00A0F19),
+                  border: Border(
+                    bottom: BorderSide(color: SFColors.glassBorder, width: 0.7),
+                  ),
                 ),
               ),
-            ),
-            const _TopAlertBanner(),
-            Expanded(
-              child: MediaQuery.removePadding(
-                context: context,
-                removeTop: true,
-                child: widget.child,
+              const _TopAlertBanner(),
+              Expanded(
+                child: MediaQuery.removePadding(
+                  context: context,
+                  removeTop: true,
+                  child: widget.child,
+                ),
               ),
-            ),
-          ],
-        ),
-      ),
-      bottomNavigationBar: RepaintBoundary(
-        child: Padding(
-          padding: EdgeInsets.fromLTRB(
-            14,
-            0,
-            14,
-            MediaQuery.paddingOf(context).bottom + 10,
+            ],
           ),
-          child: Container(
-            height: 62,
-            decoration: BoxDecoration(
-              gradient: SFColors.glassSurfaceGradient,
-              color: SFColors.surface.withValues(alpha: 0.94),
-              borderRadius: BorderRadius.circular(100),
-              border: Border.all(color: SFColors.glassBorder),
-              boxShadow: const [
-                BoxShadow(
-                  color: Color(0x55000000),
-                  blurRadius: 12,
-                  offset: Offset(0, 6),
-                ),
-              ],
+        ),
+        bottomNavigationBar: RepaintBoundary(
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(
+              14,
+              0,
+              14,
+              MediaQuery.paddingOf(context).bottom + 10,
             ),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceAround,
-              children: List.generate(_tabs.length, (i) {
-                final tab = _tabs[i];
-                final active = i == current;
-                final activeColor = tab.$1 == '/ai'
-                    ? SFColors.actorAi
-                    : SFColors.accentCyan;
+            child: Container(
+              height: 62,
+              decoration: BoxDecoration(
+                gradient: const LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [Color(0xFA181E2E), Color(0xFA0E121D)],
+                ),
+                borderRadius: BorderRadius.circular(100),
+                border: Border.all(color: const Color(0x2BFFFFFF)),
+                boxShadow: const [
+                  BoxShadow(
+                    color: Color(0x99000000),
+                    blurRadius: 16,
+                    offset: Offset(0, 6),
+                  ),
+                ],
+              ),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceAround,
+                children: List.generate(_tabs.length, (i) {
+                  final tab = _tabs[i];
+                  final active = i == current;
+                  final activeColor = tab.$1 == '/ai'
+                      ? SFColors.actorAi
+                      : SFColors.accentCyan;
 
-                return Expanded(
-                  child: InkWell(
-                    borderRadius: BorderRadius.circular(100),
-                    onTap: () => context.go(tab.$1),
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Icon(
-                          active ? tab.$4 : tab.$3,
-                          size: 21,
-                          color: active ? activeColor : SFColors.muted,
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          tab.$2,
-                          style: TextStyle(
-                            fontSize: 10.5,
-                            fontWeight: active
-                                ? FontWeight.w700
-                                : FontWeight.w500,
+                  return Expanded(
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(100),
+                      onTap: () => context.go(tab.$1),
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(
+                            active ? tab.$4 : tab.$3,
+                            size: 21,
                             color: active ? activeColor : SFColors.muted,
                           ),
-                        ),
-                      ],
+                          const SizedBox(height: 2),
+                          Text(
+                            tab.$2,
+                            style: TextStyle(
+                              fontSize: 10.5,
+                              fontWeight: active
+                                  ? FontWeight.w700
+                                  : FontWeight.w500,
+                              color: active ? activeColor : SFColors.muted,
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
-                  ),
-                );
-              }),
+                  );
+                }),
+              ),
             ),
           ),
         ),
@@ -315,8 +385,8 @@ class _TopAlertBannerState extends ConsumerState<_TopAlertBanner> {
         context.go('/trade');
       };
       onDismissBanner = () => setState(() {
-            _dismissedAlertIds.add(triggeredAlert.id);
-          });
+        _dismissedAlertIds.add(triggeredAlert.id);
+      });
     } else if (updateState.shouldShowBanner) {
       final info = updateState.info!;
       bannerText =
@@ -371,11 +441,7 @@ class _TopAlertBannerState extends ConsumerState<_TopAlertBanner> {
                     minHeight: 24,
                   ),
                   onPressed: onDismissBanner,
-                  icon: Icon(
-                    Icons.close_rounded,
-                    size: 16,
-                    color: bannerColor,
-                  ),
+                  icon: Icon(Icons.close_rounded, size: 16, color: bannerColor),
                 ),
             ],
           ),

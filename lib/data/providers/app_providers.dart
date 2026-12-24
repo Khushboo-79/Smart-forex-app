@@ -10,6 +10,7 @@ import '../models/trading_models.dart';
 import '../repositories/remote_smart_forex_repository.dart';
 import '../repositories/smart_forex_repository.dart';
 import '../services/app_update_service.dart';
+import '../services/push_notification_service.dart';
 
 /// Toggle: `true` → live backend at smartforex.online, `false` → mock data.
 const bool kUseLiveBackend = true;
@@ -18,7 +19,10 @@ const bool kUseLiveBackend = true;
 final smartForexRepositoryProvider = Provider<SmartForexRepository>((ref) {
   final SmartForexRepository repo;
   if (kUseLiveBackend) {
-    repo = RemoteSmartForexRepository();
+    repo = RemoteSmartForexRepository(
+      onUnauthorized: () =>
+          ref.read(authProvider.notifier).handleSessionExpired(),
+    );
   } else {
     repo = MockSmartForexRepository();
   }
@@ -169,7 +173,18 @@ class AuthNotifier extends Notifier<UserProfile?> {
   }
 
   Future<void> signOut() async {
-    await ref.read(smartForexRepositoryProvider).signOut();
+    final repo = ref.read(smartForexRepositoryProvider);
+    final token = ref.read(pushNotificationServiceProvider).currentToken;
+    if (token != null && token.isNotEmpty) {
+      await repo.unregisterDeviceToken(token);
+    }
+    await repo.signOut();
+    ref.read(biometricLockProvider.notifier).markUnlocked();
+    state = null;
+  }
+
+  void handleSessionExpired() {
+    if (state == null) return;
     ref.read(biometricLockProvider.notifier).markUnlocked();
     state = null;
   }
@@ -660,4 +675,77 @@ class AppUpdateNotifier extends Notifier<AppUpdateState> {
 final appUpdateProvider =
     NotifierProvider<AppUpdateNotifier, AppUpdateState>(
       AppUpdateNotifier.new,
+    );
+
+final pushNotificationServiceProvider = Provider<PushNotificationService>((
+  ref,
+) {
+  final service = PushNotificationService();
+  ref.onDispose(service.dispose);
+  return service;
+});
+
+/// Controls whether mobile FCM push alerts are enabled for this signed-in phone.
+class PushNotificationsNotifier extends Notifier<bool> {
+  PushNotificationsNotifier({this.persist = true});
+
+  final bool persist;
+  static const _storage = FlutterSecureStorage();
+  static const _prefKey = 'push_notifications_enabled';
+  bool _loaded = false;
+
+  @override
+  bool build() => true;
+
+  Future<bool> load() async {
+    if (_loaded) return state;
+    if (persist) {
+      try {
+        final raw = await _storage.read(key: _prefKey);
+        state = raw != 'false';
+      } catch (_) {
+        state = true;
+      }
+    }
+    _loaded = true;
+    return state;
+  }
+
+  Future<void> setEnabled(bool next) async {
+    state = next;
+    _loaded = true;
+    if (persist) {
+      try {
+        await _storage.write(
+          key: _prefKey,
+          value: next ? 'true' : 'false',
+        );
+      } catch (_) {}
+    }
+
+    final push = ref.read(pushNotificationServiceProvider);
+    final repo = ref.read(smartForexRepositoryProvider);
+    final user = ref.read(authProvider);
+    final token = push.currentToken;
+
+    if (!next) {
+      if (token != null && token.isNotEmpty) {
+        await repo.unregisterDeviceToken(token);
+      }
+      return;
+    }
+
+    if (user != null) {
+      if (token != null && token.isNotEmpty) {
+        await repo.registerDeviceToken(token: token, platform: push.platformName);
+      } else {
+        await push.triggerRegister();
+      }
+    }
+  }
+}
+
+final pushNotificationsEnabledProvider =
+    NotifierProvider<PushNotificationsNotifier, bool>(
+      PushNotificationsNotifier.new,
     );

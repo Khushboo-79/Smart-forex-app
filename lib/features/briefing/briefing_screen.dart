@@ -64,20 +64,12 @@ class BriefingScreen extends ConsumerWidget {
                     const SizedBox(height: 18),
                     _KpiGrid(briefing: b),
                     const SizedBox(height: 24),
-                    _DualAiSection(briefing: b),
-                    const SizedBox(height: 24),
-                    const _FourStepCycleSection(),
-                    const SizedBox(height: 24),
                     _CentralBankCarryCard(rates: b.centralBankRates),
-                    const SizedBox(height: 24),
-                    const _SafetyControlGrid(),
                     const SizedBox(height: 24),
                     _PricingCard(
                       isLoggedIn: user != null,
                       onOpenAccount: () => context.push('/register'),
                     ),
-                    const SizedBox(height: 24),
-                    const _FaqSection(),
                     const SizedBox(height: 20),
                     _FooterLinksRow(),
                   ],
@@ -138,9 +130,8 @@ class _LiveAccountBannerSection extends ConsumerWidget {
             }
           } catch (e) {
             if (context.mounted) {
-              ScaffoldMessenger.of(
-                context,
-              ).showSnackBar(SnackBar(content: Text(e.toString())));
+              ScaffoldMessenger.of(context)
+                  .showSnackBar(SnackBar(content: Text(e.toString())));
             }
           }
         },
@@ -155,9 +146,7 @@ class _LiveAccountBannerSection extends ConsumerWidget {
       loading: () => const SFGlassCard(
         child: SizedBox(
           height: 112,
-          child: Center(
-            child: CircularProgressIndicator(strokeWidth: 2),
-          ),
+          child: Center(child: CircularProgressIndicator(strokeWidth: 2)),
         ),
       ),
       error: (e, _) => SFGlassCard(
@@ -1105,162 +1094,6 @@ class _KpiGrid extends StatelessWidget {
   }
 }
 
-class _DualAiSection extends StatelessWidget {
-  const _DualAiSection({required this.briefing});
-  final AiEngineBriefing briefing;
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const SFSectionHeader(
-          eyebrow: 'Why SmartForex',
-          title: 'Two AI traders. One is paid to say no.',
-        ),
-        const SizedBox(height: 12),
-        SFGlassCard(
-          borderColor: SFColors.accent.withValues(alpha: 0.35),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  const Icon(
-                    Icons.analytics_outlined,
-                    color: SFColors.accentCyan,
-                    size: 20,
-                  ),
-                  const SizedBox(width: 8),
-                  Text(
-                    'ANALYST AI',
-                    style: SFTypography.eyebrow(color: SFColors.accentCyan),
-                  ),
-                  const Spacer(),
-                  SFBatchPill(
-                    label: briefing.analystOnDuty ? 'on duty' : 'paused',
-                    color: SFColors.good,
-                    leading: const SFLiveDot(size: 6),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 8),
-              Text('Finds the trade', style: SFTypography.h3()),
-              const SizedBox(height: 4),
-              Text(
-                'Reads 8 central bank rates, 7 major pairs (60-day history), gold, oil, indices, Bitcoin & 40+ news reports—proposing setups with a plain-English reason.',
-                style: SFTypography.body(),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 10),
-        SFGlassCard(
-          borderColor: SFColors.riskAmber.withValues(alpha: 0.35),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  const Icon(
-                    Icons.verified_user_outlined,
-                    color: SFColors.riskAmber,
-                    size: 20,
-                  ),
-                  const SizedBox(width: 8),
-                  Text(
-                    'RISK DESK AI',
-                    style: SFTypography.eyebrow(color: SFColors.riskAmber),
-                  ),
-                  const Spacer(),
-                  SFBatchPill(
-                    label: briefing.riskDeskOnDuty ? 'on duty' : 'paused',
-                    color: SFColors.good,
-                    leading: const SFLiveDot(size: 6),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 8),
-              Text('Tries to reject it', style: SFTypography.h3()),
-              const SizedBox(height: 4),
-              Text(
-                'Audits the Analyst reason against live market data, checks existing correlation & VIX fear level, scales lot size down—or blocks the trade completely.',
-                style: SFTypography.body(),
-              ),
-            ],
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-class _FourStepCycleSection extends StatelessWidget {
-  const _FourStepCycleSection();
-
-  @override
-  Widget build(BuildContext context) {
-    const steps = [
-      ('01', 'Read', 'Tracks live interest rates of 8 major central banks.'),
-      ('02', 'Rank', 'Ranks carry yields high-to-low every 3 hours.'),
-      ('03', 'Size', 'Sizes lots via budget, leverage, intensity & VIX.'),
-      ('04', 'Trade', 'Places order with auto SL & 1.5x Take-Profit.'),
-    ];
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const SFSectionHeader(
-          eyebrow: 'What the AI does',
-          title: 'Four-step carry cycle',
-        ),
-        const SizedBox(height: 12),
-        GridView.builder(
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
-          itemCount: steps.length,
-          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount: 2,
-            mainAxisSpacing: 10,
-            crossAxisSpacing: 10,
-            childAspectRatio: 1.55,
-          ),
-          itemBuilder: (context, i) {
-            final (numStr, title, desc) = steps[i];
-            return SFGlassCard(
-              radius: 15,
-              padding: const EdgeInsets.all(12),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    numStr,
-                    style: SFTypography.numeric(
-                      size: 13,
-                      weight: FontWeight.w700,
-                      color: SFColors.accentCyan,
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(title, style: SFTypography.h3()),
-                  const SizedBox(height: 4),
-                  Expanded(
-                    child: Text(
-                      desc,
-                      style: SFTypography.caption(),
-                      maxLines: 3,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                ],
-              ),
-            );
-          },
-        ),
-      ],
-    );
-  }
-}
-
 class _CentralBankCarryCard extends StatelessWidget {
   const _CentralBankCarryCard({required this.rates});
 
@@ -1348,56 +1181,6 @@ class _CentralBankCarryCard extends StatelessWidget {
   }
 }
 
-class _SafetyControlGrid extends StatelessWidget {
-  const _SafetyControlGrid();
-
-  @override
-  Widget build(BuildContext context) {
-    const cards = [
-      ('Your stop-loss', 'Tight, Standard, Wide, or Off; TP = 1.5x SL.'),
-      ('Crash shield', 'Closes AI trades if VIX >= 35 for 15 minutes.'),
-      ('Trading budget', 'Cap how much balance the AI can allocate.'),
-      ('Max 4 AI trades', 'Hard ceiling on concurrent AI positions.'),
-    ];
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const SFSectionHeader(
-          eyebrow: 'Risk & control',
-          title: 'You stay in control',
-        ),
-        const SizedBox(height: 12),
-        GridView.builder(
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
-          itemCount: cards.length,
-          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount: 2,
-            mainAxisSpacing: 10,
-            crossAxisSpacing: 10,
-            childAspectRatio: 1.7,
-          ),
-          itemBuilder: (context, i) {
-            final (title, desc) = cards[i];
-            return SFGlassCard(
-              radius: 15,
-              padding: const EdgeInsets.all(12),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(title, style: SFTypography.h3()),
-                  const SizedBox(height: 4),
-                  Expanded(child: Text(desc, style: SFTypography.caption())),
-                ],
-              ),
-            );
-          },
-        ),
-      ],
-    );
-  }
-}
-
 class _PricingCard extends StatelessWidget {
   const _PricingCard({required this.isLoggedIn, required this.onOpenAccount});
 
@@ -1478,111 +1261,22 @@ class _PricingCard extends StatelessWidget {
   }
 }
 
-class _FaqSection extends StatelessWidget {
-  const _FaqSection();
-
-  static const _faqs = [
-    (
-      'Can I switch between AI and manual trading anytime?',
-      'Yes. Turning AI Off leaves existing trades running and lets you trade manually whenever you want.',
-    ),
-    (
-      'Can I try SmartForex without real money?',
-      'Yes. Every new account starts in free Practice mode with \$1,000+ virtual money usable for both AI and manual trading.',
-    ),
-    (
-      'How do deposits and withdrawals work?',
-      'Real-money deposits and withdrawals use USDT on the Tron (TRC-20) network, with withdrawals processed on request.',
-    ),
-    (
-      'Who operates SmartForex?',
-      'SmartForex Inc., established in the Dubai International Financial Centre (DIFC), supervised by the DFSA.',
-    ),
-  ];
-
-  @override
-  Widget build(BuildContext context) {
-    return SFGlassCard(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 6),
-            child: Text('QUESTIONS', style: SFTypography.eyebrow()),
-          ),
-          ..._faqs.map(
-            (item) => ExpansionTile(
-              tilePadding: EdgeInsets.zero,
-              title: Text(
-                item.$1,
-                style: const TextStyle(
-                  fontSize: 13.5,
-                  fontWeight: FontWeight.w600,
-                  color: SFColors.ink,
-                ),
-              ),
-              childrenPadding: const EdgeInsets.only(bottom: 10),
-              children: [Text(item.$2, style: SFTypography.body())],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
 class _FooterLinksRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Wrap(
-          spacing: 12,
-          runSpacing: 6,
-          children: [
-            _LinkChip('How it works', () => context.push('/guide')),
-            _LinkChip('About us', () => context.push('/about')),
-            _LinkChip('Contact us', () => context.push('/contact')),
-            _LinkChip('Privacy policy', () => context.push('/privacy')),
-          ],
-        ),
-        const SizedBox(height: 10),
-        Text(
-          'Risk warning: Forex & CFD trading carries risk. Past performance does not predict future results. Negative-balance protection stops accounts below zero.',
-          style: SFTypography.caption(),
-        ),
-        const SizedBox(height: 6),
-        Text(
-          '© 2026 SmartForex Inc. · hello@smartforex.online',
-          style: SFTypography.caption(),
-        ),
+        // Text(
+        //   'Risk warning: Forex & CFD trading carries risk. Past performance does not predict future results. Negative-balance protection stops accounts below zero.',
+        //   style: SFTypography.caption(),
+        // ),
+        // const SizedBox(height: 6),
+        // Text(
+        //   '© 2026 SmartForex Inc. · hello@smartforex.online',
+        //   style: SFTypography.caption(),
+        // ),
       ],
-    );
-  }
-}
-
-class _LinkChip extends StatelessWidget {
-  const _LinkChip(this.label, this.onTap);
-  final String label;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return InkWell(
-      onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 4),
-        child: Text(
-          label,
-          style: const TextStyle(
-            fontSize: 13,
-            color: SFColors.accentCyan,
-            fontWeight: FontWeight.w600,
-          ),
-        ),
-      ),
     );
   }
 }

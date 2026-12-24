@@ -109,6 +109,11 @@ abstract class SmartForexRepository {
     required double amountUsd,
     required String trc20Address,
   });
+  Future<void> registerDeviceToken({
+    required String token,
+    required String platform,
+  });
+  Future<void> unregisterDeviceToken(String token);
   void dispose();
 }
 
@@ -922,6 +927,15 @@ class MockSmartForexRepository implements SmartForexRepository {
     _realBalance = max(0, _realBalance - amountUsd);
     return tx;
   }
+
+  @override
+  Future<void> registerDeviceToken({
+    required String token,
+    required String platform,
+  }) async {}
+
+  @override
+  Future<void> unregisterDeviceToken(String token) async {}
 
   static List<MarketInstrument> build56Markets() {
     List<double> spark(double base, double step) => List.generate(

@@ -10,6 +10,7 @@ import 'package:smart_forex/data/models/trading_models.dart';
 import 'package:smart_forex/data/providers/app_providers.dart';
 import 'package:smart_forex/data/repositories/smart_forex_repository.dart';
 import 'package:smart_forex/data/services/app_update_service.dart';
+import 'package:smart_forex/data/services/push_notification_service.dart';
 import 'package:smart_forex/features/ai_trading/ai_trading_screen.dart';
 
 class _FakeUpdateService extends AppUpdateService {
@@ -176,12 +177,35 @@ void main() {
       expect(find.text('AUD'), findsOneWidget);
       expect(find.text('JPY'), findsOneWidget);
 
-      // 5. Navigate to Markets tab
+      // 5. Navigate to Markets tab, then Trade, and verify system Back returns tab-by-tab
       await tester.tap(find.byIcon(Icons.show_chart_rounded).last);
       await tester.pump(const Duration(milliseconds: 300));
       await tester.pump(const Duration(milliseconds: 200));
       expect(find.text('56 GLOBAL MARKETS'), findsOneWidget);
       expect(find.text('EURUSD'), findsOneWidget);
+
+      await tester.tap(find.text('Trade'));
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(find.text('TRADER SENTIMENT'), findsOneWidget);
+
+      // System Back from Trade -> returns to Markets
+      await tester.binding.handlePopRoute();
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(find.text('56 GLOBAL MARKETS'), findsOneWidget);
+
+      // System Back from Markets -> returns to Dashboard
+      await tester.binding.handlePopRoute();
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(find.text('AI MARKET BRIEFING'), findsOneWidget);
+
+      // Navigate back to Markets to continue existing flow
+      await tester.tap(find.byIcon(Icons.show_chart_rounded).last);
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(find.text('56 GLOBAL MARKETS'), findsOneWidget);
 
       // 6. Navigate to Trade tab
       await tester.tap(find.text('Trade'));
@@ -295,10 +319,13 @@ void main() {
       await tester.drag(find.byType(ListView), const Offset(0, -650));
       await tester.pumpAndSettle();
       expect(find.text('NOTIFICATIONS'), findsOneWidget);
+      expect(find.text('Push notifications'), findsOneWidget);
       expect(find.text('Biometric app lock'), findsOneWidget);
 
       // 11. Open Contact support and verify validation + submission
-      await tester.drag(find.byType(ListView), const Offset(0, -350));
+      await tester.drag(find.byType(ListView), const Offset(0, -450));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Contact support'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Contact support'));
       await tester.pumpAndSettle();
@@ -673,6 +700,68 @@ void main() {
       c1.complete(initial.copyWith(leverage: 18));
       await f1;
       expect(container.read(aiSettingsProvider).requireValue.leverage, 7);
+    },
+  );
+
+  test(
+    'PushNotificationService sanitizes routes, handles trade_batch & 401 expiry cleanly',
+    () async {
+      expect(PushNotificationService.channelId, 'smartforex_alerts');
+      expect(PushNotificationService.tradesChannelId, 'smartforex_trades');
+      expect(PushNotificationService.sanitizeRoute('/wallet'), '/wallet');
+      expect(PushNotificationService.sanitizeRoute('/trade'), '/trade');
+      expect(PushNotificationService.sanitizeRoute('/ai'), '/ai');
+      expect(
+        PushNotificationService.sanitizeRoute(null, event: 'trade_batch'),
+        '/trade',
+      );
+      expect(
+        PushNotificationService.sanitizeRoute(null, event: 'ai_trade_opened'),
+        '/trade',
+      );
+      expect(
+        PushNotificationService.sanitizeRoute(null, event: 'deposit_credited'),
+        '/wallet',
+      );
+      expect(
+        PushNotificationService.sanitizeRoute(null, event: 'crash_shield'),
+        '/ai',
+      );
+      expect(PushNotificationService.sanitizeRoute('http://evil.com'), '/home');
+      expect(PushNotificationService.sanitizeRoute(null), '/home');
+
+      final repo = MockSmartForexRepository();
+      addTearDown(repo.dispose);
+      await repo.registerDeviceToken(token: 'fcm-test-token', platform: 'android');
+      await repo.unregisterDeviceToken('fcm-test-token');
+
+      final container = ProviderContainer(
+        overrides: [
+          smartForexRepositoryProvider.overrideWithValue(repo),
+          pushNotificationsEnabledProvider.overrideWith(
+            () => PushNotificationsNotifier(persist: false),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      await container.read(authProvider.notifier).enterPracticePreview();
+      expect(container.read(authProvider), isNotNull);
+      await container
+          .read(pushNotificationsEnabledProvider.notifier)
+          .setEnabled(false);
+      expect(container.read(pushNotificationsEnabledProvider), isFalse);
+      await container
+          .read(pushNotificationsEnabledProvider.notifier)
+          .setEnabled(true);
+      expect(container.read(pushNotificationsEnabledProvider), isTrue);
+
+      final pushSvc = container.read(pushNotificationServiceProvider);
+      pushSvc.setPendingRoute('/trade');
+      expect(pushSvc.consumePendingRoute(), '/trade');
+      expect(pushSvc.consumePendingRoute(), isNull);
+
+      container.read(authProvider.notifier).handleSessionExpired();
+      expect(container.read(authProvider), isNull);
     },
   );
 }

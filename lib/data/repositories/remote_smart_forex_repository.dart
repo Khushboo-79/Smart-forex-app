@@ -12,12 +12,13 @@ import 'smart_forex_repository.dart';
 
 /// Real repository connecting to `https://smartforex.online` REST + SSE backend.
 class RemoteSmartForexRepository implements SmartForexRepository {
-  RemoteSmartForexRepository({String? baseUrl})
+  RemoteSmartForexRepository({String? baseUrl, this.onUnauthorized})
     : _baseUrl = baseUrl ?? 'https://smartforex.online' {
     _marketCache = MockSmartForexRepository.build56Markets();
   }
 
   final String _baseUrl;
+  final void Function()? onUnauthorized;
   final _storage = const FlutterSecureStorage();
   final _client = http.Client();
   String? _sessionToken;
@@ -61,6 +62,13 @@ class RemoteSmartForexRepository implements SmartForexRepository {
     }
   }
 
+  Future<void> _handleSessionExpired() async {
+    _sessionToken = null;
+    _stopSse();
+    await _storage.delete(key: _sessionKey);
+    onUnauthorized?.call();
+  }
+
   Future<Map<String, dynamic>> _get(String path) async {
     final res = await _client.get(
       Uri.parse('$_baseUrl$path'),
@@ -68,8 +76,7 @@ class RemoteSmartForexRepository implements SmartForexRepository {
     );
     _extractCookie(res);
     if (res.statusCode == 401) {
-      _sessionToken = null;
-      await _storage.delete(key: _sessionKey);
+      await _handleSessionExpired();
       throw ApiException('Session expired — please sign in again.', 401);
     }
     if (res.statusCode >= 400) {
@@ -95,8 +102,7 @@ class RemoteSmartForexRepository implements SmartForexRepository {
     );
     _extractCookie(res);
     if (res.statusCode == 401) {
-      _sessionToken = null;
-      await _storage.delete(key: _sessionKey);
+      await _handleSessionExpired();
       throw ApiException('Session expired — please sign in again.', 401);
     }
     if (res.statusCode >= 400) {
@@ -618,9 +624,7 @@ class RemoteSmartForexRepository implements SmartForexRepository {
   void _handleSseData(String event, String dataStr) {
     if (event == 'bye') {
       // Session expired
-      _sessionToken = null;
-      _storage.delete(key: _sessionKey);
-      _stopSse();
+      unawaited(_handleSessionExpired());
       return;
     }
     if (event == 'hb' || event.isEmpty && dataStr == '{}') return;
@@ -1735,6 +1739,32 @@ class RemoteSmartForexRepository implements SmartForexRepository {
       status: WalletTxStatus.pending,
       createdAt: DateTime.now(),
     );
+  }
+
+  // ── Push Notification Token Sync ─────────────────────────────────────
+
+  @override
+  Future<void> registerDeviceToken({
+    required String token,
+    required String platform,
+  }) async {
+    if (token.isEmpty || _sessionToken == null) return;
+    try {
+      await _post('/api/device/token', {
+        'token': token,
+        'platform': platform,
+      });
+    } catch (_) {
+      // Non-fatal while backend route rollout is pending.
+    }
+  }
+
+  @override
+  Future<void> unregisterDeviceToken(String token) async {
+    if (token.isEmpty || _sessionToken == null) return;
+    try {
+      await _post('/api/device/token/remove', {'token': token});
+    } catch (_) {}
   }
 
   // ── Dispose ──────────────────────────────────────────────────────────

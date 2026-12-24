@@ -33,6 +33,7 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
   bool _savingPassword = false;
   bool _savingEmail = false;
   bool _savingNotify = false;
+  bool _savingPush = false;
   bool _savingBio = false;
   bool _obscureCurr = true;
   bool _obscureNew = true;
@@ -48,6 +49,7 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
   }
 
   Future<void> _loadProfile() async {
+    await ref.read(pushNotificationsEnabledProvider.notifier).load();
     final user = ref.read(authProvider);
     if (user != null) {
       _nameCtrl.text = user.name;
@@ -203,6 +205,7 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
     final user = ref.watch(authProvider);
     final account = ref.watch(liveAccountSummaryProvider).asData?.value;
     final bio = ref.watch(biometricLockProvider);
+    final pushEnabled = ref.watch(pushNotificationsEnabledProvider);
 
     if (!_syncedInitial && user != null) {
       _syncedInitial = true;
@@ -487,6 +490,45 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
                             } finally {
                               if (mounted) {
                                 setState(() => _savingNotify = false);
+                              }
+                            }
+                          },
+                  ),
+                  const Divider(height: 1),
+                  SwitchListTile.adaptive(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text(
+                      'Push notifications',
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    subtitle: Text(
+                      'Receive instant phone alerts for trades, deposits, withdrawals, and risk events.',
+                      style: SFTypography.caption(),
+                    ),
+                    value: pushEnabled,
+                    onChanged: _savingPush
+                        ? null
+                        : (v) async {
+                            setState(() => _savingPush = true);
+                            try {
+                              await ref
+                                  .read(
+                                    pushNotificationsEnabledProvider.notifier,
+                                  )
+                                  .setEnabled(v);
+                              _toast(
+                                v
+                                    ? 'Push notifications enabled.'
+                                    : 'Push notifications turned off on this device.',
+                              );
+                            } catch (e) {
+                              _toast(e.toString());
+                            } finally {
+                              if (mounted) {
+                                setState(() => _savingPush = false);
                               }
                             }
                           },

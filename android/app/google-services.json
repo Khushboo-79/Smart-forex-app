@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "248125155279",
+    "project_id": "smart-forex-app-bd755",
+    "storage_bucket": "smart-forex-app-bd755.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:248125155279:android:2889eba30edd95b4dd54ba",
+        "android_client_info": {
+          "package_name": "online.smartforex.smart_forex"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBD-GyRWtiPQHHD5_4MxBfgY3rSvDVXZ5I"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

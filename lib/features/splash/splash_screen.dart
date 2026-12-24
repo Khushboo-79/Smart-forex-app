@@ -64,7 +64,10 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
       } else if (!user.emailVerified) {
         context.go('/verify');
       } else {
-        context.go('/home');
+        final target =
+            ref.read(pushNotificationServiceProvider).consumePendingRoute() ??
+            '/home';
+        context.go(target);
       }
     } else if (!onboardingDone) {
       context.go('/onboarding');
