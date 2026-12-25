@@ -83,7 +83,8 @@ final appRouterProvider = Provider<GoRouter>((ref) {
               loc == '/login' ||
               loc == '/register' ||
               loc == '/onboarding')) {
-        return '/home';
+        return ref.read(pushNotificationServiceProvider).consumePendingRoute() ??
+            '/home';
       }
       return null;
     },

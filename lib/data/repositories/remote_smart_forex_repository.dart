@@ -13,15 +13,19 @@ import 'smart_forex_repository.dart';
 
 /// Real repository connecting to `https://smartforex.online` REST + SSE backend.
 class RemoteSmartForexRepository implements SmartForexRepository {
-  RemoteSmartForexRepository({String? baseUrl, this.onUnauthorized})
-    : _baseUrl = baseUrl ?? 'https://smartforex.online' {
+  RemoteSmartForexRepository({
+    String? baseUrl,
+    this.onUnauthorized,
+    http.Client? client,
+  }) : _baseUrl = baseUrl ?? 'https://smartforex.online',
+       _client = client ?? http.Client() {
     _marketCache = MockSmartForexRepository.build56Markets();
   }
 
   final String _baseUrl;
   final void Function()? onUnauthorized;
   final _storage = const FlutterSecureStorage();
-  final _client = http.Client();
+  final http.Client _client;
   String? _sessionToken;
   List<MarketInstrument> _marketCache = [];
   final Set<String> _fallbackCandleKeys = {};
@@ -38,6 +42,7 @@ class RemoteSmartForexRepository implements SmartForexRepository {
   DateTime? _tradeAccountCacheAt;
 
   static const _sessionKey = 'sp_session';
+  static const _profileCacheKey = 'cached_user_profile';
   static const _favsKey = 'favourite_symbols';
 
   // ── Helpers ──────────────────────────────────────────────────────────
@@ -52,30 +57,78 @@ class RemoteSmartForexRepository implements SmartForexRepository {
     return h;
   }
 
-  void _extractCookie(http.Response res) {
+  Future<void> _extractCookie(http.Response res) async {
     final setCookie = res.headers['set-cookie'];
     if (setCookie != null) {
       final match = RegExp(r'sp_session=([^;,\s]+)').firstMatch(setCookie);
       if (match != null) {
         _sessionToken = match.group(1);
-        _storage.write(key: _sessionKey, value: _sessionToken);
+        try {
+          await _storage.write(key: _sessionKey, value: _sessionToken);
+        } catch (_) {}
       }
     }
   }
 
-  Future<void> _handleSessionExpired() async {
+  Future<void> _clearSession() async {
     _sessionToken = null;
     _stopSse();
-    await _storage.delete(key: _sessionKey);
+    try {
+      await _storage.delete(key: _sessionKey);
+      await _storage.delete(key: _profileCacheKey);
+    } catch (_) {}
+  }
+
+  Future<void> _saveCachedProfile(UserProfile profile) async {
+    try {
+      await _storage.write(
+        key: _profileCacheKey,
+        value: jsonEncode({
+          'id': profile.id,
+          'name': profile.name,
+          'email': profile.email,
+          'mobile': profile.mobile,
+          'emailVerified': profile.emailVerified,
+          'memberSince': profile.memberSince?.toIso8601String(),
+          'tradeEmails': profile.tradeEmails,
+        }),
+      );
+    } catch (_) {}
+  }
+
+  Future<UserProfile?> _readCachedProfile() async {
+    try {
+      final raw = await _storage.read(key: _profileCacheKey);
+      if (raw == null || raw.isEmpty) return null;
+      final map = jsonDecode(raw);
+      if (map is! Map<String, dynamic>) return null;
+      final email = map['email']?.toString() ?? '';
+      if (email.isEmpty) return null;
+      return UserProfile(
+        id: map['id']?.toString() ?? email,
+        name: map['name']?.toString() ?? email.split('@').first,
+        email: email,
+        mobile: map['mobile']?.toString(),
+        emailVerified: map['emailVerified'] == true,
+        memberSince: map['memberSince'] != null
+            ? DateTime.tryParse(map['memberSince'].toString())
+            : null,
+        tradeEmails: map['tradeEmails'] != false,
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> _handleSessionExpired() async {
+    await _clearSession();
     onUnauthorized?.call();
   }
 
-  Future<Map<String, dynamic>> _get(String path) async {
-    final res = await _client.get(
-      Uri.parse('$_baseUrl$path'),
-      headers: _headers(),
-    );
-    _extractCookie(res);
+  Future<Map<String, dynamic>> _get(String path, {Duration? timeout}) async {
+    final req = _client.get(Uri.parse('$_baseUrl$path'), headers: _headers());
+    final res = timeout != null ? await req.timeout(timeout) : await req;
+    await _extractCookie(res);
     if (res.statusCode == 401) {
       await _handleSessionExpired();
       throw ApiException('Session expired — please sign in again.', 401);
@@ -101,7 +154,7 @@ class RemoteSmartForexRepository implements SmartForexRepository {
       headers: _headers(isPost: true),
       body: jsonEncode(body),
     );
-    _extractCookie(res);
+    await _extractCookie(res);
     if (res.statusCode == 401) {
       await _handleSessionExpired();
       throw ApiException('Session expired — please sign in again.', 401);
@@ -162,34 +215,55 @@ class RemoteSmartForexRepository implements SmartForexRepository {
 
   // ── Auth ─────────────────────────────────────────────────────────────
 
+  UserProfile _userProfileFromMe(Map<String, dynamic> data) {
+    return UserProfile(
+      id: data['email']?.toString() ?? '',
+      name: data['name']?.toString() ?? '',
+      email: data['email']?.toString() ?? '',
+      mobile: data['phone']?.toString(),
+      emailVerified: data['verified'] == true,
+      memberSince: data['member_since'] != null
+          ? _parseTime(data['member_since'])
+          : null,
+      tradeEmails: data['trade_emails'] != false,
+    );
+  }
+
   @override
   Future<UserProfile?> restoreSession() async {
-    _sessionToken = await _storage.read(key: _sessionKey);
-    await _loadFavourites();
-    if (_sessionToken == null) return null;
     try {
-      final data = await _get('/api/me');
-      if (data['authenticated'] != true) {
-        _sessionToken = null;
-        await _storage.delete(key: _sessionKey);
-        return null;
+      _sessionToken = await _storage.read(key: _sessionKey);
+    } catch (_) {}
+    await _loadFavourites();
+    if (_sessionToken == null || _sessionToken!.isEmpty) return null;
+
+    for (var attempt = 0; attempt < 2; attempt++) {
+      try {
+        final data = await _get('/api/me', timeout: const Duration(seconds: 8));
+        if (data['authenticated'] != true) {
+          await _clearSession();
+          return null;
+        }
+        final profile = _userProfileFromMe(data);
+        await _saveCachedProfile(profile);
+        _startSse();
+        return profile;
+      } on ApiException catch (e) {
+        if (e.statusCode == 401 || e.statusCode == 403) {
+          await _clearSession();
+          return null;
+        }
+      } catch (_) {
+        // Transient cold-start network/DNS hiccup: retry once without wiping session.
       }
-      return UserProfile(
-        id: data['email'] ?? '',
-        name: data['name'] ?? '',
-        email: data['email'] ?? '',
-        mobile: data['phone'],
-        emailVerified: data['verified'] == true,
-        memberSince: data['member_since'] != null
-            ? _parseTime(data['member_since'])
-            : null,
-        tradeEmails: data['trade_emails'] != false,
-      );
-    } catch (_) {
-      _sessionToken = null;
-      await _storage.delete(key: _sessionKey);
-      return null;
+      if (attempt == 0) {
+        await Future<void>.delayed(const Duration(milliseconds: 400));
+      }
     }
+
+    // Preserve _sessionToken across transient offline wakeups so tapping a notification
+    // doesn't wrongly force /login; any real 401 on subsequent API calls clears session.
+    return await _readCachedProfile();
   }
 
   @override
@@ -204,14 +278,16 @@ class RemoteSmartForexRepository implements SmartForexRepository {
     if (data['ok'] != true) {
       throw ApiException(data['error']?.toString() ?? 'Login failed', 400);
     }
-    // Start SSE after successful login
-    _startSse();
-    return UserProfile(
+    final profile = UserProfile(
       id: data['email']?.toString() ?? email,
       name: data['name']?.toString() ?? email.split('@').first,
       email: data['email']?.toString() ?? email,
       emailVerified: data['verify'] != true,
     );
+    await _saveCachedProfile(profile);
+    // Start SSE after successful login
+    _startSse();
+    return profile;
   }
 
   @override
@@ -234,13 +310,15 @@ class RemoteSmartForexRepository implements SmartForexRepository {
         400,
       );
     }
-    _startSse();
-    return UserProfile(
+    final profile = UserProfile(
       id: data['email']?.toString() ?? email,
       name: data['name']?.toString() ?? name,
       email: data['email']?.toString() ?? email,
       emailVerified: data['verify'] != true,
     );
+    await _saveCachedProfile(profile);
+    _startSse();
+    return profile;
   }
 
   @override
@@ -278,9 +356,7 @@ class RemoteSmartForexRepository implements SmartForexRepository {
     try {
       await _post('/api/logout', {});
     } catch (_) {}
-    _sessionToken = null;
-    await _storage.delete(key: _sessionKey);
-    _stopSse();
+    await _clearSession();
   }
 
   @override
@@ -289,17 +365,9 @@ class RemoteSmartForexRepository implements SmartForexRepository {
     if (data['authenticated'] != true) {
       throw const ApiException('Please sign in.', 401);
     }
-    return UserProfile(
-      id: data['email']?.toString() ?? '',
-      name: data['name']?.toString() ?? '',
-      email: data['email']?.toString() ?? '',
-      mobile: data['phone']?.toString(),
-      emailVerified: data['verified'] == true,
-      memberSince: data['member_since'] != null
-          ? _parseTime(data['member_since'])
-          : null,
-      tradeEmails: data['trade_emails'] != false,
-    );
+    final profile = _userProfileFromMe(data);
+    await _saveCachedProfile(profile);
+    return profile;
   }
 
   @override

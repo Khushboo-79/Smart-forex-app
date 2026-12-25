@@ -1,13 +1,19 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:smart_forex/app/app.dart';
 import 'package:smart_forex/data/models/ai_models.dart';
 import 'package:smart_forex/data/models/market_models.dart';
 import 'package:smart_forex/data/models/trading_models.dart';
 import 'package:smart_forex/data/providers/app_providers.dart';
+import 'package:smart_forex/data/repositories/remote_smart_forex_repository.dart';
 import 'package:smart_forex/data/repositories/smart_forex_repository.dart';
 import 'package:smart_forex/data/services/app_update_service.dart';
 import 'package:smart_forex/data/services/push_notification_service.dart';
@@ -762,6 +768,87 @@ void main() {
 
       container.read(authProvider.notifier).handleSessionExpired();
       expect(container.read(authProvider), isNull);
+    },
+  );
+
+  test(
+    'RemoteSmartForexRepository.restoreSession keeps session on transient error and clears on 401',
+    () async {
+      TestWidgetsFlutterBinding.ensureInitialized();
+      FlutterSecureStorage.setMockInitialValues({});
+
+      var mode = 'login';
+      var unauthorizedCalls = 0;
+      final client = MockClient((req) async {
+        if (req.url.path == '/api/login') {
+          return http.Response(
+            jsonEncode({
+              'ok': true,
+              'email': 'khushboo@example.com',
+              'name': 'Khushboo',
+              'verify': false,
+            }),
+            200,
+            headers: {
+              'content-type': 'application/json',
+              'set-cookie': 'sp_session=tok123; Path=/; HttpOnly',
+            },
+          );
+        }
+        if (req.url.path == '/api/me') {
+          if (mode == 'transient_error') {
+            throw const SocketException('Network waking up');
+          }
+          if (mode == 'unauthorized') {
+            return http.Response(
+              jsonEncode({'authenticated': false, 'error': 'Expired'}),
+              401,
+              headers: {'content-type': 'application/json'},
+            );
+          }
+          return http.Response(
+            jsonEncode({
+              'authenticated': true,
+              'email': 'khushboo@example.com',
+              'name': 'Khushboo',
+              'verified': true,
+            }),
+            200,
+            headers: {'content-type': 'application/json'},
+          );
+        }
+        return http.Response('{}', 200);
+      });
+
+      final repo1 = RemoteSmartForexRepository(
+        client: client,
+        onUnauthorized: () => unauthorizedCalls++,
+      );
+      final signedIn = await repo1.signIn(
+        email: 'khushboo@example.com',
+        password: 'secret',
+      );
+      expect(signedIn.email, 'khushboo@example.com');
+      repo1.dispose();
+
+      // Simulate cold boot from notification tap during a transient network hiccup
+      mode = 'transient_error';
+      final repo2 = RemoteSmartForexRepository(
+        client: client,
+        onUnauthorized: () => unauthorizedCalls++,
+      );
+      final restored = await repo2.restoreSession();
+      expect(restored, isNotNull);
+      expect(restored!.email, 'khushboo@example.com');
+      expect(restored.emailVerified, isTrue);
+      expect(unauthorizedCalls, 0);
+
+      // Explicit 401 MUST clear session and notify listener
+      mode = 'unauthorized';
+      final expired = await repo2.restoreSession();
+      expect(expired, isNull);
+      expect(unauthorizedCalls, 1);
+      repo2.dispose();
     },
   );
 }

@@ -1,9 +1,9 @@
 {
-  "latest_version": "1.0.4",
-  "latest_build": 5,
+  "latest_version": "1.0.5",
+  "latest_build": 6,
   "min_supported_build": 1,
   "force_update": false,
   "apk_url": "https://github.com/Khushboo-79/Smart-forex-app/releases/latest/download/app-release.apk",
-  "sha256": "bc12b93b2a6a28672c9f4efffb913b0581f5bdacd5f487ee469d19c8635d11cf",
-  "notes": "Fixed FCM push token registration (getToken + login retry) and added live push sync status under Profile."
+  "sha256": "10f61a52316de52df0a596b0fae0db68afe539523b4dd6f4b73b5d5799fd7cf1",
+  "notes": "Fixed session persistence and deep-link routing when tapping push notifications so signed-in users open straight to the alert screen."
 }

@@ -189,6 +189,14 @@ class PushNotificationService {
           onNavigateRoute(sanitizeRoute(details.payload));
         },
       );
+      final launchDetails = await _localNotifications
+          .getNotificationAppLaunchDetails();
+      final launchPayload = launchDetails?.notificationResponse?.payload;
+      if ((launchDetails?.didNotificationLaunchApp ?? false) &&
+          launchPayload != null &&
+          launchPayload.isNotEmpty) {
+        onNavigateRoute(sanitizeRoute(launchPayload));
+      }
 
       final androidPlugin = _localNotifications
           .resolvePlatformSpecificImplementation<

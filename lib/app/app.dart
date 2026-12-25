@@ -31,7 +31,8 @@ class _SmartForexAppState extends ConsumerState<SmartForexApp>
     await push.initialize(
       onNavigateRoute: (route) {
         final user = ref.read(authProvider);
-        if (user != null && user.emailVerified) {
+        final locked = ref.read(biometricLockProvider).isLocked;
+        if (user != null && user.emailVerified && !locked) {
           ref.read(appRouterProvider).go(route);
         } else {
           push.setPendingRoute(route);
