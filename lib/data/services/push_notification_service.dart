@@ -48,10 +48,20 @@ class PushNotificationService {
   bool _initialized = false;
   String? _currentToken;
   String? _pendingRoute;
+  String _permissionLabel = 'Unknown';
+  String _syncLabel = 'Not synced yet';
 
   String? get currentToken => _currentToken;
 
   String get platformName => !kIsWeb && Platform.isIOS ? 'ios' : 'android';
+
+  String get diagnosticSummary =>
+      'Permission: $_permissionLabel · Token: ${_currentToken == null ? "none" : "ready"} · Server: $_syncLabel';
+
+  void setSyncStatus(String status) {
+    _syncLabel = status;
+    debugPrint('[SmartForex Push] Server sync: $status');
+  }
 
   void setPendingRoute(String route) {
     _pendingRoute = sanitizeRoute(route);
@@ -63,12 +73,28 @@ class PushNotificationService {
     return route;
   }
 
-  /// Triggers FCM registration manually when re-enabling push notifications.
-  Future<void> triggerRegister() async {
-    if (kIsWeb || (!Platform.isAndroid && !Platform.isIOS)) return;
+  /// Fetches the active FCM registration token when re-enabling push alerts.
+  Future<String?> refreshFcmToken() async {
+    if (kIsWeb || (!Platform.isAndroid && !Platform.isIOS)) return null;
     try {
-      await FirebaseMessaging.instance.register();
-    } catch (_) {}
+      // Backend uses firebase-admin `messaging.Message(token=...)`, which requires
+      // the FCM registration token (`getToken`) rather than the v17 FID (`register`).
+      // ignore: deprecated_member_use
+      final token = await FirebaseMessaging.instance.getToken();
+      if (token != null && token.isNotEmpty) {
+        _currentToken = token;
+        debugPrint(
+          '[SmartForex Push] FCM getToken() ok (len=${token.length}, prefix=${token.substring(0, token.length.clamp(0, 12))}...)',
+        );
+        return token;
+      }
+      _syncLabel = 'getToken() returned empty';
+      debugPrint('[SmartForex Push] FCM getToken() returned null/empty');
+    } catch (e) {
+      _syncLabel = 'getToken() error: $e';
+      debugPrint('[SmartForex Push] FCM getToken() error: $e');
+    }
+    return null;
   }
 
   static const Set<String> _tradeEvents = {
@@ -92,10 +118,13 @@ class PushNotificationService {
     if (_allowedRoutes.contains(s)) return s;
     final ev = (event ?? '').toString().trim().toLowerCase();
     return switch (ev) {
-      'trade_closed' || 'ai_trade_opened' || 'trade_batch' || 'price_alert' =>
-        '/trade',
-      'deposit_credited' || 'withdrawal_status' || 'margin_closeout' =>
-        '/wallet',
+      'trade_closed' ||
+      'ai_trade_opened' ||
+      'trade_batch' ||
+      'price_alert' => '/trade',
+      'deposit_credited' ||
+      'withdrawal_status' ||
+      'margin_closeout' => '/wallet',
       'value_alert' || 'crash_shield' => '/ai',
       _ when ev.startsWith('trade_') => '/trade',
       _ => '/home',
@@ -126,9 +155,18 @@ class PushNotificationService {
     required void Function(String route) onNavigateRoute,
     required Future<void> Function(String token) onTokenAvailable,
   }) async {
-    if (_initialized) return;
     if (kIsWeb || (!Platform.isAndroid && !Platform.isIOS)) {
       _initialized = true;
+      return;
+    }
+
+    if (_initialized) {
+      if (_currentToken == null) {
+        final retried = await refreshFcmToken();
+        if (retried != null && retried.isNotEmpty) {
+          await onTokenAvailable(retried);
+        }
+      }
       return;
     }
 
@@ -172,10 +210,27 @@ class PushNotificationService {
           importance: Importance.high,
         ),
       );
-      await androidPlugin?.requestNotificationsPermission();
+      final androidGranted = await androidPlugin
+          ?.requestNotificationsPermission();
 
       final messaging = FirebaseMessaging.instance;
-      await messaging.requestPermission(alert: true, badge: true, sound: true);
+      final settings = await messaging.requestPermission(
+        alert: true,
+        badge: true,
+        sound: true,
+      );
+      _permissionLabel = switch (settings.authorizationStatus) {
+        AuthorizationStatus.authorized ||
+        AuthorizationStatus.provisional => 'granted',
+        AuthorizationStatus.denied ||
+        AuthorizationStatus.deniedPermanently =>
+          androidGranted == true ? 'granted' : 'denied',
+        AuthorizationStatus.notDetermined =>
+          androidGranted == true ? 'granted' : 'not determined',
+      };
+      debugPrint(
+        '[SmartForex Push] Permission=$_permissionLabel (fcm=${settings.authorizationStatus}, android=$androidGranted)',
+      );
       await messaging.setForegroundNotificationPresentationOptions(
         alert: true,
         badge: true,
@@ -199,16 +254,23 @@ class PushNotificationService {
         );
       }
 
-      _onTokenRefreshSub = messaging.onRegistered.listen((newToken) async {
+      // ignore: deprecated_member_use
+      _onTokenRefreshSub = messaging.onTokenRefresh.listen((newToken) async {
         if (newToken.isEmpty) return;
         _currentToken = newToken;
+        debugPrint('[SmartForex Push] onTokenRefresh len=${newToken.length}');
         await onTokenAvailable(newToken);
       });
-      await messaging.register();
 
       _initialized = true;
+
+      final fcmToken = await refreshFcmToken();
+      if (fcmToken != null && fcmToken.isNotEmpty) {
+        await onTokenAvailable(fcmToken);
+      }
     } catch (e) {
-      debugPrint('PushNotificationService init skipped: $e');
+      _syncLabel = 'Init error: $e';
+      debugPrint('[SmartForex Push] init failed: $e');
     }
   }
 

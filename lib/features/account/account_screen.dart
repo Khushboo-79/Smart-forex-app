@@ -505,7 +505,7 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
                       ),
                     ),
                     subtitle: Text(
-                      'Receive instant phone alerts for trades, deposits, withdrawals, and risk events.',
+                      'Receive instant phone alerts for trades, deposits, withdrawals, and risk events.\n${ref.read(pushNotificationServiceProvider).diagnosticSummary}',
                       style: SFTypography.caption(),
                     ),
                     value: pushEnabled,

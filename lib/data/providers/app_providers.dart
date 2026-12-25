@@ -731,15 +731,20 @@ class PushNotificationsNotifier extends Notifier<bool> {
     if (!next) {
       if (token != null && token.isNotEmpty) {
         await repo.unregisterDeviceToken(token);
+        push.setSyncStatus('Disabled by user');
       }
       return;
     }
 
     if (user != null) {
-      if (token != null && token.isNotEmpty) {
-        await repo.registerDeviceToken(token: token, platform: push.platformName);
-      } else {
-        await push.triggerRegister();
+      final resolvedToken =
+          (token != null && token.isNotEmpty) ? token : await push.refreshFcmToken();
+      if (resolvedToken != null && resolvedToken.isNotEmpty) {
+        final status = await repo.registerDeviceToken(
+          token: resolvedToken,
+          platform: push.platformName,
+        );
+        push.setSyncStatus(status);
       }
     }
   }

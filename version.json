@@ -1,9 +1,9 @@
 {
-  "latest_version": "1.0.3",
-  "latest_build": 4,
+  "latest_version": "1.0.4",
+  "latest_build": 5,
   "min_supported_build": 1,
   "force_update": false,
   "apk_url": "https://github.com/Khushboo-79/Smart-forex-app/releases/latest/download/app-release.apk",
-  "sha256": "4a81caa038caf4951574bb21a1a508f497cbfaad1c8fd2a642aa459e9b9d29dc",
-  "notes": "Live FCM trade & wallet push notifications, fixed opaque bottom nav bar, Back navigation across tabs, cleaner Dashboard, and reliable OTA checks."
+  "sha256": "bc12b93b2a6a28672c9f4efffb913b0581f5bdacd5f487ee469d19c8635d11cf",
+  "notes": "Fixed FCM push token registration (getToken + login retry) and added live push sync status under Profile."
 }

@@ -109,7 +109,7 @@ abstract class SmartForexRepository {
     required double amountUsd,
     required String trc20Address,
   });
-  Future<void> registerDeviceToken({
+  Future<String> registerDeviceToken({
     required String token,
     required String platform,
   });
@@ -929,10 +929,10 @@ class MockSmartForexRepository implements SmartForexRepository {
   }
 
   @override
-  Future<void> registerDeviceToken({
+  Future<String> registerDeviceToken({
     required String token,
     required String platform,
-  }) async {}
+  }) async => '200 ok';
 
   @override
   Future<void> unregisterDeviceToken(String token) async {}

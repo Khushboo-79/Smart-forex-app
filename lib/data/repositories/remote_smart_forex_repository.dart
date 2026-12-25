@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 
@@ -1744,18 +1745,32 @@ class RemoteSmartForexRepository implements SmartForexRepository {
   // ── Push Notification Token Sync ─────────────────────────────────────
 
   @override
-  Future<void> registerDeviceToken({
+  Future<String> registerDeviceToken({
     required String token,
     required String platform,
   }) async {
-    if (token.isEmpty || _sessionToken == null) return;
+    if (token.isEmpty) {
+      const msg = 'Skipped: empty FCM token';
+      debugPrint('[SmartForex Push] $msg');
+      return msg;
+    }
+    if (_sessionToken == null) {
+      const msg = 'Skipped: not signed in (no sp_session cookie)';
+      debugPrint('[SmartForex Push] $msg');
+      return msg;
+    }
     try {
-      await _post('/api/device/token', {
+      final res = await _post('/api/device/token', {
         'token': token,
         'platform': platform,
       });
-    } catch (_) {
-      // Non-fatal while backend route rollout is pending.
+      final msg = '200 ${jsonEncode(res)}';
+      debugPrint('[SmartForex Push] POST /api/device/token -> $msg');
+      return msg;
+    } catch (e) {
+      final msg = 'Failed: $e';
+      debugPrint('[SmartForex Push] POST /api/device/token -> $msg');
+      return msg;
     }
   }
 

@@ -43,15 +43,19 @@ class _SmartForexAppState extends ConsumerState<SmartForexApp>
 
   Future<void> _syncPushToken(String? token) async {
     final user = ref.read(authProvider);
-    if (user == null || token == null || token.isEmpty) return;
+    if (user == null) return;
     final enabled = await ref
         .read(pushNotificationsEnabledProvider.notifier)
         .load();
     if (!enabled) return;
-    final platform = ref.read(pushNotificationServiceProvider).platformName;
-    await ref
+    final push = ref.read(pushNotificationServiceProvider);
+    final resolved =
+        (token != null && token.isNotEmpty) ? token : await push.refreshFcmToken();
+    if (resolved == null || resolved.isEmpty) return;
+    final status = await ref
         .read(smartForexRepositoryProvider)
-        .registerDeviceToken(token: token, platform: platform);
+        .registerDeviceToken(token: resolved, platform: push.platformName);
+    push.setSyncStatus(status);
   }
 
   @override
@@ -74,12 +78,7 @@ class _SmartForexAppState extends ConsumerState<SmartForexApp>
           prev != null && !prev.emailVerified && next != null && next.emailVerified;
       if (next != null && (prev?.id != next.id || becameVerified)) {
         final push = ref.read(pushNotificationServiceProvider);
-        final token = push.currentToken;
-        if (token != null && token.isNotEmpty) {
-          _syncPushToken(token);
-        } else {
-          _initPushNotifications();
-        }
+        _syncPushToken(push.currentToken);
       }
     });
 
