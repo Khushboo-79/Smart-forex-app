@@ -114,12 +114,15 @@ abstract class SmartForexRepository {
     required String platform,
   });
   Future<void> unregisterDeviceToken(String token);
+  String get sessionDiagnostic;
   void dispose();
 }
 
 /// UI-preview repository populated with exact `smartforex.online` market counts,
 /// G10 central bank rates, Dual-AI carry logic, and live simulated ticks.
 class MockSmartForexRepository implements SmartForexRepository {
+  @override
+  String get sessionDiagnostic => 'Preview mode';
   MockSmartForexRepository() {
     _markets = build56Markets();
     _startTickTimer();

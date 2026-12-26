@@ -1,9 +1,9 @@
 {
-  "latest_version": "1.0.5",
-  "latest_build": 6,
+  "latest_version": "1.0.6",
+  "latest_build": 7,
   "min_supported_build": 1,
   "force_update": false,
   "apk_url": "https://github.com/Khushboo-79/Smart-forex-app/releases/latest/download/app-release.apk",
-  "sha256": "10f61a52316de52df0a596b0fae0db68afe539523b4dd6f4b73b5d5799fd7cf1",
-  "notes": "Fixed session persistence and deep-link routing when tapping push notifications so signed-in users open straight to the alert screen."
+  "sha256": "4f2e9ef5ead87715da3a1847471071e0c9737816a476c45d0291f97b79180ad2",
+  "notes": "Fixed Android notification launchMode (singleTask) and resilient session storage so tapping alerts never sends signed-in users back to Sign in."
 }

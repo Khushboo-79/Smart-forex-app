@@ -206,6 +206,7 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
     final account = ref.watch(liveAccountSummaryProvider).asData?.value;
     final bio = ref.watch(biometricLockProvider);
     final pushEnabled = ref.watch(pushNotificationsEnabledProvider);
+    final updateState = ref.watch(appUpdateProvider);
 
     if (!_syncedInitial && user != null) {
       _syncedInitial = true;
@@ -591,6 +592,8 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
                           .checkForUpdates(manual: true);
                       openAppUpdateSheet(context);
                     },
+                    subtitle:
+                        'v${updateState.currentVersion} (${updateState.currentBuild}) · Session: ${ref.read(smartForexRepositoryProvider).sessionDiagnostic}',
                   ),
                   const Divider(height: 1),
                   _AccountMenuTile(
@@ -684,12 +687,14 @@ class _AccountMenuTile extends StatelessWidget {
     this.icon,
     this.title,
     this.onTap, {
+    this.subtitle,
     this.color = SFColors.ink,
   });
 
   final IconData icon;
   final String title;
   final VoidCallback onTap;
+  final String? subtitle;
   final Color color;
 
   @override
@@ -704,6 +709,9 @@ class _AccountMenuTile extends StatelessWidget {
           color: color,
         ),
       ),
+      subtitle: subtitle != null
+          ? Text(subtitle!, style: SFTypography.caption())
+          : null,
       trailing: const Icon(Icons.chevron_right_rounded, color: SFColors.muted),
       onTap: onTap,
     );
