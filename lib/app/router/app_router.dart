@@ -31,6 +31,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
 
   return GoRouter(
     initialLocation: '/splash',
+    overridePlatformDefaultLocation: true,
     refreshListenable: refresh,
     redirect: (context, state) {
       final user = ref.read(authProvider);

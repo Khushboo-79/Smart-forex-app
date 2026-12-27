@@ -7,6 +7,7 @@ import '../../core/theme/sf_typography.dart';
 import '../../core/widgets/sf_glass_card.dart';
 import '../../data/models/trading_models.dart';
 import '../../data/providers/app_providers.dart';
+import '../../data/repositories/remote_smart_forex_repository.dart';
 
 void _openWalletSheet(BuildContext context, Widget sheet) {
   showModalBottomSheet<void>(
@@ -401,17 +402,31 @@ class _WithdrawFundsSheet extends ConsumerStatefulWidget {
 class _WithdrawFundsSheetState extends ConsumerState<_WithdrawFundsSheet> {
   final _amountCtrl = TextEditingController(text: '200');
   final _addrCtrl = TextEditingController();
+  final _codeCtrl = TextEditingController();
   bool _submitting = false;
+  bool _awaitingCode = false;
+  String? _codePrompt;
   String? _error;
 
   @override
   void dispose() {
     _amountCtrl.dispose();
     _addrCtrl.dispose();
+    _codeCtrl.dispose();
     super.dispose();
   }
 
-  Future<void> _submit(AccountSummary? summary) async {
+  void _resetCodeStep() {
+    if (!_awaitingCode && _codePrompt == null) return;
+    _awaitingCode = false;
+    _codePrompt = null;
+    _codeCtrl.clear();
+  }
+
+  Future<void> _submit(
+    AccountSummary? summary, {
+    bool forceRequestCode = false,
+  }) async {
     final amt = double.tryParse(_amountCtrl.text.trim()) ?? 0;
     final addr = _addrCtrl.text.trim();
     if (addr.isEmpty || !addr.startsWith('T') || addr.length < 30) {
@@ -431,20 +446,50 @@ class _WithdrawFundsSheetState extends ConsumerState<_WithdrawFundsSheet> {
       );
       return;
     }
+    final code = forceRequestCode ? '' : _codeCtrl.text.trim();
+    if (_awaitingCode && !forceRequestCode && code.isEmpty) {
+      setState(
+        () => _error = 'Enter the 6-digit verification code sent to your email.',
+      );
+      return;
+    }
+
     setState(() {
       _submitting = true;
       _error = null;
     });
     try {
-      await ref
-          .read(smartForexRepositoryProvider)
-          .requestWithdrawal(amountUsd: amt, trc20Address: addr);
+      await ref.read(smartForexRepositoryProvider).requestWithdrawal(
+            amountUsd: amt,
+            trc20Address: addr,
+            code: code.isEmpty ? null : code,
+          );
       _refreshWalletProviders(ref);
       if (mounted) Navigator.pop(context);
       if (widget.parentContext.mounted) {
         ScaffoldMessenger.maybeOf(widget.parentContext)?.showSnackBar(
           const SnackBar(content: Text('Withdrawal request submitted.')),
         );
+      }
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      if (e.needCode) {
+        setState(() {
+          _submitting = false;
+          _awaitingCode = true;
+          if (e.statusCode == 409) {
+            _codePrompt = e.message;
+            _error = null;
+            _codeCtrl.clear();
+          } else {
+            _error = e.message;
+          }
+        });
+      } else {
+        setState(() {
+          _submitting = false;
+          _error = e.message;
+        });
       }
     } catch (e) {
       if (mounted) {
@@ -482,8 +527,29 @@ class _WithdrawFundsSheetState extends ConsumerState<_WithdrawFundsSheet> {
         ),
         const SizedBox(height: 14),
         if (_error != null) _SheetErrorBanner(_error!),
+        if (_awaitingCode && _codePrompt != null)
+          Container(
+            width: double.infinity,
+            margin: const EdgeInsets.only(bottom: 12),
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: SFColors.accentCyan.withValues(alpha: 0.12),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(
+                color: SFColors.accentCyan.withValues(alpha: 0.45),
+              ),
+            ),
+            child: Text(
+              _codePrompt!,
+              style: SFTypography.caption(color: SFColors.accentCyan),
+            ),
+          ),
         TextField(
           controller: _addrCtrl,
+          onChanged: (_) => setState(() {
+            _error = null;
+            _resetCodeStep();
+          }),
           decoration: const InputDecoration(
             labelText: 'Your USDT (TRC-20) Wallet Address',
             hintText: 'T...',
@@ -493,6 +559,10 @@ class _WithdrawFundsSheetState extends ConsumerState<_WithdrawFundsSheet> {
         TextField(
           controller: _amountCtrl,
           keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          onChanged: (_) => setState(() {
+            _error = null;
+            _resetCodeStep();
+          }),
           decoration: InputDecoration(
             labelText: 'Withdrawal Amount (USD / USDT)',
             suffixIcon: withdrawable > 0
@@ -500,15 +570,37 @@ class _WithdrawFundsSheetState extends ConsumerState<_WithdrawFundsSheet> {
                     onPressed: () => setState(() {
                       _amountCtrl.text = withdrawable.toStringAsFixed(2);
                       _error = null;
+                      _resetCodeStep();
                     }),
                     child: const Text('MAX'),
                   )
                 : null,
           ),
         ),
+        if (_awaitingCode) ...[
+          const SizedBox(height: 12),
+          TextField(
+            controller: _codeCtrl,
+            keyboardType: TextInputType.number,
+            maxLength: 10,
+            decoration: InputDecoration(
+              labelText: 'Email Verification Code',
+              hintText: '6-digit code',
+              counterText: '',
+              suffixIcon: TextButton(
+                onPressed: _submitting
+                    ? null
+                    : () => _submit(summary, forceRequestCode: true),
+                child: const Text('Resend'),
+              ),
+            ),
+          ),
+        ],
         const SizedBox(height: 14),
         SFGradientButton(
-          label: 'Submit Withdrawal Request',
+          label: _awaitingCode
+              ? 'Confirm Withdrawal'
+              : 'Submit Withdrawal Request',
           loading: _submitting,
           onPressed: () => _submit(summary),
         ),

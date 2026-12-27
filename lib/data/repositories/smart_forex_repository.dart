@@ -108,6 +108,7 @@ abstract class SmartForexRepository {
   Future<WalletTransaction> requestWithdrawal({
     required double amountUsd,
     required String trc20Address,
+    String? code,
   });
   Future<String> registerDeviceToken({
     required String token,
@@ -915,6 +916,7 @@ class MockSmartForexRepository implements SmartForexRepository {
   Future<WalletTransaction> requestWithdrawal({
     required double amountUsd,
     required String trc20Address,
+    String? code,
   }) async {
     final tx = WalletTransaction(
       id: 'tx-${DateTime.now().millisecondsSinceEpoch}',

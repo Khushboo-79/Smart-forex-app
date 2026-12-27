@@ -1,9 +1,12 @@
+import 'dart:ui' show PlatformDispatcher;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/theme/sf_typography.dart';
 import '../data/models/trading_models.dart';
 import '../data/providers/app_providers.dart';
+import '../data/services/push_notification_service.dart';
 import 'router/app_router.dart';
 
 /// Root Smart Forex application widget.
@@ -20,6 +23,13 @@ class _SmartForexAppState extends ConsumerState<SmartForexApp>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    final platformRoute = PlatformDispatcher.instance.defaultRouteName.trim();
+    if (platformRoute != '/' && platformRoute != '/splash') {
+      final sanitized = PushNotificationService.sanitizeRoute(platformRoute);
+      if (sanitized == platformRoute) {
+        ref.read(pushNotificationServiceProvider).setPendingRoute(sanitized);
+      }
+    }
     WidgetsBinding.instance.addPostFrameCallback((_) {
       ref.read(appUpdateProvider.notifier).checkForUpdates();
       _initPushNotifications();

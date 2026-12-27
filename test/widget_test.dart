@@ -851,6 +851,140 @@ void main() {
       repo2.dispose();
     },
   );
+
+  test(
+    'RemoteSmartForexRepository.requestWithdrawal handles 409 need_code, 400 retry, and 200 ok',
+    () async {
+      TestWidgetsFlutterBinding.ensureInitialized();
+      FlutterSecureStorage.setMockInitialValues({});
+
+      final seenBodies = <Map<String, dynamic>>[];
+      final client = MockClient((req) async {
+        if (req.url.path == '/api/exit-request') {
+          final body = jsonDecode(req.body) as Map<String, dynamic>;
+          seenBodies.add(body);
+          final code = body['code']?.toString() ?? '';
+          if (code.isEmpty) {
+            return http.Response(
+              jsonEncode({
+                'need_code': true,
+                'email': 'khushboo@example.com',
+                'error': 'We emailed a 6-digit code.',
+              }),
+              409,
+              headers: {'content-type': 'application/json'},
+            );
+          }
+          if (code != '123456') {
+            return http.Response(
+              jsonEncode({'need_code': true, 'error': 'Incorrect code.'}),
+              400,
+              headers: {'content-type': 'application/json'},
+            );
+          }
+          return http.Response(
+            jsonEncode({'ok': true, 'id': 42, 'amount': 200.0}),
+            200,
+            headers: {'content-type': 'application/json'},
+          );
+        }
+        return http.Response('{}', 200);
+      });
+
+      final repo = RemoteSmartForexRepository(client: client);
+      addTearDown(repo.dispose);
+
+      // Step 1: initial POST without code -> 409 with needCode=true
+      await expectLater(
+        () => repo.requestWithdrawal(
+          amountUsd: 200,
+          trc20Address: 'TQn9Y2khEsLJW1ChVWFMSMeRDow5KcbLSE',
+        ),
+        throwsA(
+          isA<ApiException>()
+              .having((e) => e.statusCode, 'statusCode', 409)
+              .having((e) => e.needCode, 'needCode', isTrue),
+        ),
+      );
+
+      // Step 2: wrong code -> 400 with needCode=true
+      await expectLater(
+        () => repo.requestWithdrawal(
+          amountUsd: 200,
+          trc20Address: 'TQn9Y2khEsLJW1ChVWFMSMeRDow5KcbLSE',
+          code: '000000',
+        ),
+        throwsA(
+          isA<ApiException>()
+              .having((e) => e.statusCode, 'statusCode', 400)
+              .having((e) => e.needCode, 'needCode', isTrue),
+        ),
+      );
+
+      // Step 3: right code -> 200 ok with flat JSON body
+      final tx = await repo.requestWithdrawal(
+        amountUsd: 200,
+        trc20Address: 'TQn9Y2khEsLJW1ChVWFMSMeRDow5KcbLSE',
+        code: '123456',
+      );
+      expect(tx.id, '42');
+      expect(tx.amountUsd, 200.0);
+      expect(seenBodies.last['code'], '123456');
+      expect(seenBodies.last.values.every((v) => v is! Map && v is! List), isTrue);
+    },
+  );
+
+  testWidgets(
+    'SmartForexApp restores session and opens /trade when launched with notification platform route',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(430, 932));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      tester.platformDispatcher.defaultRouteNameTestValue = '/trade';
+      addTearDown(tester.platformDispatcher.clearDefaultRouteNameTestValue);
+
+      final repo = _RestoredSessionRepo();
+      addTearDown(repo.dispose);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            smartForexRepositoryProvider.overrideWithValue(repo),
+            onboardingProvider.overrideWith(
+              () => OnboardingNotifier(persist: false),
+            ),
+            biometricLockProvider.overrideWith(
+              () => BiometricLockNotifier(persist: false),
+            ),
+            appUpdateProvider.overrideWith(
+              () => AppUpdateNotifier(enableAutoCheck: false),
+            ),
+          ],
+          child: const SmartForexApp(),
+        ),
+      );
+
+      // Let SplashScreen (1600ms delay + restoreSession) complete cleanly.
+      await tester.pump(const Duration(milliseconds: 1800));
+      await tester.pump(const Duration(milliseconds: 300));
+
+      expect(find.text('Sign in to your account.'), findsNothing);
+      expect(find.text('Trade'), findsWidgets);
+
+      repo.dispose();
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+}
+
+class _RestoredSessionRepo extends MockSmartForexRepository {
+  @override
+  Future<UserProfile?> restoreSession() async => const UserProfile(
+    id: 'khushboo@example.com',
+    name: 'Khushboo',
+    email: 'khushboo@example.com',
+    emailVerified: true,
+  );
 }
 
 class _TrackingAiRepo extends MockSmartForexRepository {

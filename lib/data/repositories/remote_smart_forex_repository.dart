@@ -181,22 +181,28 @@ class RemoteSmartForexRepository implements SmartForexRepository {
     onUnauthorized?.call();
   }
 
-  Future<Map<String, dynamic>> _get(String path, {Duration? timeout}) async {
-    final req = _client.get(Uri.parse('$_baseUrl$path'), headers: _headers());
-    final res = timeout != null ? await req.timeout(timeout) : await req;
+  Future<Map<String, dynamic>> _decodeJsonResponse(http.Response res) async {
     await _extractCookie(res);
     if (res.statusCode == 401) {
       await _handleSessionExpired();
-      throw ApiException('Session expired — please sign in again.', 401);
+      throw const ApiException('Session expired — please sign in again.', 401);
     }
     if (res.statusCode >= 400) {
       final body = _tryDecodeJson(res.body);
       throw ApiException(
         body?['error']?.toString() ?? 'Request failed (${res.statusCode})',
         res.statusCode,
+        needCode: body?['need_code'] == true,
+        email: body?['email']?.toString(),
       );
     }
     return jsonDecode(res.body) as Map<String, dynamic>;
+  }
+
+  Future<Map<String, dynamic>> _get(String path, {Duration? timeout}) async {
+    final req = _client.get(Uri.parse('$_baseUrl$path'), headers: _headers());
+    final res = timeout != null ? await req.timeout(timeout) : await req;
+    return _decodeJsonResponse(res);
   }
 
   Future<Map<String, dynamic>> _post(
@@ -210,19 +216,7 @@ class RemoteSmartForexRepository implements SmartForexRepository {
       headers: _headers(isPost: true),
       body: jsonEncode(body),
     );
-    await _extractCookie(res);
-    if (res.statusCode == 401) {
-      await _handleSessionExpired();
-      throw ApiException('Session expired — please sign in again.', 401);
-    }
-    if (res.statusCode >= 400) {
-      final body = _tryDecodeJson(res.body);
-      throw ApiException(
-        body?['error']?.toString() ?? 'Request failed (${res.statusCode})',
-        res.statusCode,
-      );
-    }
-    return jsonDecode(res.body) as Map<String, dynamic>;
+    return _decodeJsonResponse(res);
   }
 
   Future<Map<String, dynamic>> _getTradeAccountDeduped() async {
@@ -1873,17 +1867,23 @@ class RemoteSmartForexRepository implements SmartForexRepository {
   Future<WalletTransaction> requestWithdrawal({
     required double amountUsd,
     required String trc20Address,
+    String? code,
   }) async {
-    final data = await _post('/api/exit-request', {
-      'amount': amountUsd,
-      'scope': 'balance',
+    final body = <String, dynamic>{
+      'amount': double.parse(amountUsd.toStringAsFixed(2)),
+      'scope': 'PARTIAL',
       'payout_to': trc20Address,
-    });
+    };
+    final cleanCode = code?.trim() ?? '';
+    if (cleanCode.isNotEmpty) {
+      body['code'] = cleanCode;
+    }
+    final data = await _post('/api/exit-request', body);
     return WalletTransaction(
       id: (data['id'] ?? 'wd-${DateTime.now().millisecondsSinceEpoch}')
           .toString(),
       type: WalletTxType.withdrawal,
-      amountUsd: amountUsd,
+      amountUsd: (data['amount'] as num?)?.toDouble() ?? amountUsd,
       network: 'USDT (TRC-20)',
       address: trc20Address,
       txHash: 'Processing...',
@@ -1944,9 +1944,17 @@ class RemoteSmartForexRepository implements SmartForexRepository {
 
 /// Typed API error with status code.
 class ApiException implements Exception {
-  const ApiException(this.message, this.statusCode);
+  const ApiException(
+    this.message,
+    this.statusCode, {
+    this.needCode = false,
+    this.email,
+  });
+
   final String message;
   final int statusCode;
+  final bool needCode;
+  final String? email;
 
   @override
   String toString() => message;
